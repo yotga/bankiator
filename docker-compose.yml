@@ -1,0 +1,22 @@
+name: movimientos-bancarios
+
+services:
+  app:
+    build:
+      context: .
+    image: movimientos-bancarios:latest
+    ports:
+      # Puerto del host configurable con APP_PORT (por defecto 3000); en el contenedor siempre 3000.
+      - "${APP_PORT:-3000}:3000"
+    restart: unless-stopped
+    # Sistema de archivos de solo lectura: nginx (sin root) solo escribe PID y temporales en /tmp.
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+      start_interval: 2s

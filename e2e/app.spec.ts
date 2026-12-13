@@ -1,0 +1,198 @@
+import { test, expect, type Page, type BrowserContext } from '@playwright/test'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const SAMPLES = ['banco_europeo_con_saldo.csv', 'cuenta_anglosajona.csv', 'tarjeta_sin_saldo_win1252.csv'].map((f) => path.join(ROOT, 'samples', f))
+/** Valores calculados de forma independiente a partir de los 3 CSV de ejemplo. */
+const EXPECTED_STATS = ['26.120,07 €', '29.177,61 €', '15.907,94 €']
+
+/** Navega con el menú (lateral en escritorio, inferior en móvil), como un usuario. */
+async function go(page: Page, route: 'dashboard' | 'movements' | 'categories' | 'sources') {
+  const side = page.getByTestId(`nav-${route}`)
+  await ((await side.isVisible()) ? side : page.getByTestId(`bnav-${route}`)).click()
+  await expect(page).toHaveURL(new RegExp(`#/${route}$`))
+}
+
+/** Importa los CSV indicados aceptando las propuestas del asistente. */
+async function importFiles(page: Page, files: string[]) {
+  await page.goto('./#/sources')
+  await expect(page.getByTestId('dropzone')).toBeVisible()
+  await page.setInputFiles('[data-testid="file-input"]', files)
+  const wizard = page.getByTestId('import-wizard')
+  for (const [i, file] of files.entries()) {
+    await expect(wizard.locator('.v-card-subtitle').first()).toHaveText(path.basename(file))
+    for (const next of ['Columnas', 'Formatos', 'Revisión']) {
+      await page.getByTestId('wizard-next').click()
+      await expect(wizard.locator('.v-stepper-item--selected')).toContainText(next)
+    }
+    await expect(page.getByTestId('wizard-next')).toBeEnabled()
+    await page.getByTestId('wizard-next').click() // Importar
+    // La cola abre el siguiente archivo; tras el último, el asistente se cierra
+    if (i < files.length - 1) await expect(wizard.locator('.v-card-subtitle').first()).toHaveText(path.basename(files[i + 1]))
+    else await expect(wizard).toBeHidden()
+  }
+  await expect(page.getByTestId('source-card')).toHaveCount(files.length)
+}
+
+/** Registra cualquier petición a un origen distinto del de la app (`baseURL`). */
+function trackExternalRequests(context: BrowserContext, baseURL: string | undefined): string[] {
+  const appHost = new URL(baseURL!).host
+  const external: string[] = []
+  context.on('request', (r) => {
+    const url = new URL(r.url())
+    if (url.protocol.startsWith('http') && url.host !== appHost) external.push(r.url())
+  })
+  return external
+}
+
+test('primer uso, importación secuencial de 3 CSV y contadores del dashboard', async ({ page, context, baseURL }) => {
+  const external = trackExternalRequests(context, baseURL)
+  const errors: string[] = []
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+
+  await page.goto('./')
+  await expect(page.getByText('Bienvenido a tus movimientos bancarios')).toBeVisible()
+
+  await importFiles(page, SAMPLES)
+  await expect(page.getByTestId('balance-origin')).toHaveText(['Saldo del archivo', 'Saldo del archivo', 'Saldo calculado'])
+
+  await go(page, 'dashboard')
+  await expect(page.getByTestId('nav-dashboard')).toHaveClass(/v-list-item--active/)
+  await expect(page.getByTestId('stat-value')).toHaveText(EXPECTED_STATS)
+  for (const id of ['chart-income', 'chart-expense', 'chart-net', 'chart-balance', 'chart-category-pie', 'chart-category-monthly']) {
+    await expect(page.getByTestId(id).locator('canvas').first()).toBeVisible()
+  }
+
+  // Importación sin tráfico de red y sin errores (incluida la CSP)
+  expect(external).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('tooltip de gráfico con mes mm-aaaa e importe formateado', async ({ page }) => {
+  await importFiles(page, SAMPLES)
+  await go(page, 'dashboard')
+  const canvas = page.getByTestId('chart-expense').locator('canvas').first()
+  await expect(canvas).toBeVisible()
+  await page.waitForTimeout(500)
+  const box = (await canvas.boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.4)
+  const tooltip = page.locator('div', { hasText: /^\d{2}-2024\s+-?[\d.]+,\d{2} €$/ }).last()
+  await expect(tooltip).toBeVisible()
+  // Los gastos se representan como salidas (valores negativos)
+  await expect(tooltip).toContainText('-')
+})
+
+test('filtros compartidos entre dashboard y listado con actualización inmediata', async ({ page }) => {
+  await importFiles(page, SAMPLES)
+  await go(page, 'dashboard')
+  await expect(page.getByTestId('stat-value')).toHaveText(EXPECTED_STATS)
+
+  const from = page.getByTestId('date-from').locator('input[placeholder="dd-mm-aaaa"]')
+  const to = page.getByTestId('date-to').locator('input[placeholder="dd-mm-aaaa"]')
+  await from.fill('01-03-2024')
+  await to.fill('31-03-2024')
+  await expect(page.getByTestId('stat-value').first()).not.toHaveText(EXPECTED_STATS[0])
+
+  await go(page, 'movements')
+  await expect(page.getByTestId('date-from').locator('input[placeholder="dd-mm-aaaa"]')).toHaveValue('01-03-2024')
+  const firstCells = page.locator('[data-testid="movements-table"] tbody tr td:first-child')
+  await expect(firstCells.first()).toHaveText(/^\d{2}-03-2024$/)
+  const dates = await firstCells.allInnerTexts()
+  expect(dates.length).toBeGreaterThan(0)
+  for (const d of dates) expect(d).toMatch(/^\d{2}-03-2024$/)
+
+  await page.getByTestId('reset-filters').click()
+  await expect(page.getByTestId('movements-total')).toHaveText('139 movimientos')
+})
+
+test('categorías: configurar, recalcular desde el listado y persistir', async ({ page }) => {
+  await importFiles(page, SAMPLES)
+  await go(page, 'categories')
+  await page.reload()
+  await expect(page).toHaveURL(/#\/categories$/)
+  await expect(page.getByTestId('nav-categories')).toHaveClass(/v-list-item--active/)
+  await expect(page.getByTestId('category-card')).toHaveCount(9)
+
+  // Nueva categoría con una palabra que coincide con movimientos hoy desconocidos
+  await page.getByTestId('add-category').click()
+  await page.getByTestId('category-name-input').locator('input').fill('Combustible')
+  await page.getByTestId('category-name-confirm').click()
+  const card = page.locator('[data-testid="category-card"][data-name="Combustible"]')
+  await expect(card.getByTestId('category-order').locator('input')).toHaveValue('10')
+  await card.getByTestId('category-word-input').locator('input').fill('repsol')
+  await card.getByTestId('category-word-input').locator('input').press('Enter')
+  await expect(card.getByTestId('category-word')).toHaveText(['repsol'])
+  await expect(page.getByTestId('recalc-alert')).toBeVisible()
+
+  // Sin recalcular, los movimientos siguen como Desconocida
+  await go(page, 'movements')
+  await expect(page.getByTestId('recalc-alert')).toBeVisible()
+  await page.getByTestId('search').locator('input').fill('repsol')
+  const categories = page.getByTestId('movement-category')
+  await expect(categories.first()).toHaveText('Desconocida')
+  await page.getByTestId('recalc').click()
+  await expect(page.getByTestId('recalc-alert')).toBeHidden()
+  await expect(categories.first()).toHaveText('Combustible')
+  for (const c of await categories.allInnerTexts()) expect(c.trim()).toBe('Combustible')
+  await expect(page.getByTestId('search').locator('input')).toHaveValue('repsol')
+
+  // Persistencia tras recargar
+  await page.reload()
+  await page.getByTestId('search').locator('input').fill('repsol')
+  await expect(page.getByTestId('movement-category').first()).toHaveText('Combustible')
+  await expect(page.getByTestId('recalc-alert')).toBeHidden()
+  await go(page, 'categories')
+  await expect(page.locator('[data-testid="category-card"][data-name="Combustible"]').getByTestId('category-word')).toHaveText(['repsol'])
+})
+
+test('transiciones, y sin animación con movimiento reducido', async ({ page }) => {
+  await importFiles(page, SAMPLES)
+  await go(page, 'dashboard')
+  const animation = () => page.evaluate(() => getComputedStyle(document.querySelector('.stagger')!).animationName)
+  await expect.poll(animation).toBe('mb-fade-up')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await go(page, 'movements')
+  await expect(page.getByTestId('movements-table')).toBeVisible()
+  await expect.poll(animation).toBe('none')
+})
+
+test('tema oscuro y datos persisten tras recargar', async ({ page }) => {
+  await importFiles(page, [SAMPLES[0]])
+  await go(page, 'dashboard')
+  await page.getByTestId('theme-toggle').click()
+  await page.reload()
+  await expect(page.locator('.v-application')).toHaveClass(/v-theme--dark/)
+  await expect(page.getByTestId('stat-value').first()).toHaveText('5.599,21 €')
+})
+
+test('funciona sin conexión tras la primera carga', async ({ page, context }) => {
+  await importFiles(page, SAMPLES)
+  await go(page, 'dashboard')
+  // Basta con que el service worker esté activo (precache completo): en la siguiente carga sirve la app
+  await page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state)
+
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.getByTestId('stat-value')).toHaveText(EXPECTED_STATS)
+  await go(page, 'sources')
+  await page.setInputFiles('[data-testid="file-input"]', [SAMPLES[0]])
+  await expect(page.getByTestId('duplicate-warning')).toBeVisible()
+  await page.getByTestId('wizard-cancel').click()
+  await context.setOffline(false)
+})
+
+test.describe('pantalla estrecha (375 px)', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  test('sin scroll horizontal y con navegación inferior', async ({ page }) => {
+    await importFiles(page, [SAMPLES[0]])
+    for (const route of ['dashboard', 'movements', 'categories', 'sources'] as const) {
+      await go(page, route)
+      await page.waitForTimeout(500)
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      expect(overflow, route).toBeLessThanOrEqual(0)
+    }
+    await expect(page.getByTestId('bottom-nav')).toBeVisible()
+  })
+})

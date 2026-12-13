@@ -1,0 +1,41 @@
+Tarjeta de crédito VISA ****1234
+Titular: Usuario de ejemplo
+Periodo: 01-01-2024 a 30-06-2024
+
+F. Operación;Descripción;Importe
+02-01-2024;El Corte Inglés;-21,52
+04-01-2024;Librería Ñandú;-46,40
+06-01-2024;Peluquería María;-97,90
+18-01-2024;Tienda Ópticas;-36,63
+24-01-2024;Peluquería María;-162,11
+28-01-2024;Liquidación tarjeta;364,56
+16-02-2024;Tienda Ópticas;-50,61
+18-02-2024;El Corte Inglés;-194,11
+25-02-2024;Librería Ñandú;-41,60
+28-02-2024;El Corte Inglés;-94,19
+28-02-2024;El Corte Inglés;-19,61
+28-02-2024;Liquidación tarjeta;400,12
+01-03-2024;Tienda Ópticas;-60,39
+10-03-2024;Librería Ñandú;-194,05
+13-03-2024;El Corte Inglés;-41,28
+23-03-2024;Tienda Ópticas;-39,41
+26-03-2024;Tienda Ópticas;-64,20
+28-03-2024;Liquidación tarjeta;399,33
+02-04-2024;El Corte Inglés;-120,99
+03-04-2024;El Corte Inglés;-138,29
+17-04-2024;Librería Ñandú;-20,81
+17-04-2024;El Corte Inglés;-171,76
+19-04-2024;El Corte Inglés;-152,12
+28-04-2024;Liquidación tarjeta;603,97
+02-05-2024;El Corte Inglés;-89,65
+07-05-2024;Peluquería María;-55,35
+08-05-2024;Tienda Ópticas;-32,78
+19-05-2024;Librería Ñandú;-119,99
+19-05-2024;Peluquería María;-187,59
+28-05-2024;Liquidación tarjeta;485,36
+07-06-2024;Peluquería María;-35,17
+10-06-2024;Tienda Ópticas;-70,07
+13-06-2024;Librería Ñandú;-137,62
+20-06-2024;El Corte Inglés;-23,92
+25-06-2024;El Corte Inglés;-11,77
+28-06-2024;Liquidación tarjeta;278,55
