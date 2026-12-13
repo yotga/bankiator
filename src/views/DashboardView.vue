@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useSourcesStore } from '@/stores/sources'
 import { useFiltersStore } from '@/stores/filters'
+import { useImportQueue } from '@/stores/importQueue'
 import { useDashboard } from '@/composables/useDashboard'
 import FiltersBar from '@/components/FiltersBar.vue'
 import StatCard from '@/components/StatCard.vue'
@@ -14,6 +15,7 @@ import { formatAmount, formatDate, formatMonth } from '@/utils/format'
 
 const sources = useSourcesStore()
 const filters = useFiltersStore()
+const importQueue = useImportQueue()
 const d = useDashboard()
 
 const period = computed(() => {
@@ -33,7 +35,9 @@ const expenseValues = computed(() => d.series.value.map((p) => (p.expense === 0 
       v-if="!sources.hasData"
       icon="mdi-chart-box-plus-outline"
       title="Bienvenido a tus movimientos bancarios"
-      text="Importa uno o varios CSV de tus bancos para ver tu saldo, ingresos y gastos. Todo se procesa en tu navegador: ningún dato sale de tu PC."
+      text="Importa uno o varios CSV de tus bancos (o arrástralos sobre este panel) para ver tu saldo, ingresos y gastos. Todo se procesa en tu navegador: ningún dato sale de tu PC."
+      droppable
+      @files="importQueue.enqueue"
     >
       <ImportDropzone compact />
       <v-btn variant="tonal" color="primary" to="/sources" prepend-icon="mdi-file-table-box-multiple-outline">Gestionar CSVs</v-btn>

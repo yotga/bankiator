@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useImportQueue } from '@/stores/importQueue'
+import { useFileDrop } from '@/composables/useFileDrop'
 
 withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 const queue = useImportQueue()
 const input = ref<HTMLInputElement | null>(null)
-const dragging = ref(false)
-let dragDepth = 0
+const { dragging, onEnter, onLeave, onDrop } = useFileDrop((files) => queue.enqueue(files))
 
 function pick() {
   input.value?.click()
@@ -16,21 +16,6 @@ function onChange(e: Event) {
   const target = e.target as HTMLInputElement
   if (target.files?.length) queue.enqueue(Array.from(target.files))
   target.value = ''
-}
-
-function onDrop(e: DragEvent) {
-  dragDepth = 0
-  dragging.value = false
-  const files = e.dataTransfer?.files
-  if (files?.length) queue.enqueue(Array.from(files))
-}
-function onEnter() {
-  dragDepth++
-  dragging.value = true
-}
-function onLeave() {
-  dragDepth = Math.max(0, dragDepth - 1)
-  if (dragDepth === 0) dragging.value = false
 }
 
 defineExpose({ pick })

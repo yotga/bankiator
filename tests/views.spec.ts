@@ -10,6 +10,7 @@ import MonthlyChart from '@/components/MonthlyChart.vue'
 import { useSourcesStore } from '@/stores/sources'
 import { useFiltersStore } from '@/stores/filters'
 import { useCategoriesStore } from '@/stores/categories'
+import { useImportQueue } from '@/stores/importQueue'
 import { resetIndexedDb, newSource, csvWith } from './helpers'
 import { mountOptions } from './vuetify'
 
@@ -42,6 +43,27 @@ describe('8.3 EmptyState', () => {
     expect(d.find('[data-testid="empty-state"]').text()).toContain('Bienvenido')
     const l = mount(MovementsView, mountOptions())
     expect(l.find('[data-testid="empty-state"]').exists()).toBe(true)
+  })
+  it('solo acepta archivos soltados si es droppable', async () => {
+    const file = new File(['a;b'], 'x.csv', { type: 'text/csv' })
+    const drop = (w: ReturnType<typeof mount>) => w.find('[data-testid="empty-state"]').trigger('drop', { dataTransfer: { files: [file] } })
+    const off = mount(EmptyState, mountOptions({ props: { title: 'T' } }))
+    await drop(off)
+    expect(off.emitted('files')).toBeUndefined()
+    const on = mount(EmptyState, mountOptions({ props: { title: 'T', droppable: true } }))
+    await on.find('[data-testid="empty-state"]').trigger('dragenter')
+    expect(on.find('.empty-state--dragging').exists()).toBe(true)
+    await drop(on)
+    expect(on.emitted('files')).toEqual([[[file]]])
+    expect(on.find('.empty-state--dragging').exists()).toBe(false)
+  })
+  it('soltar un CSV en la bienvenida del dashboard lo encola para importar', async () => {
+    const queue = useImportQueue()
+    const enqueue = vi.spyOn(queue, 'enqueue').mockImplementation(() => {})
+    const file = new File([CSV], 'banco.csv', { type: 'text/csv' })
+    const d = mount(DashboardView, mountOptions())
+    await d.find('[data-testid="empty-state"]').trigger('drop', { dataTransfer: { files: [file] } })
+    expect(enqueue).toHaveBeenCalledWith([file])
   })
   it('dashboard muestra estado vacío si los filtros no dejan movimientos', async () => {
     await useSourcesStore().add(newSource('A', CSV))

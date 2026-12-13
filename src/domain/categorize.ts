@@ -30,7 +30,7 @@ export const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
   { name: 'Viajes', words: ['renfe', 'iberia', 'vueling', 'ryanair', 'booking', 'airbnb', 'hotel'] },
   { name: 'Hostelería', words: ['restaurante', 'cafeteria', 'cerveceria'] },
   { name: 'Frutería', words: ['fruteria', 'fruta'] },
-  { name: 'Compras', words: ['amazon', 'el corte ingles', 'aliexpress', 'zara'] },
+  { name: 'Compras', words: ['amazon', 'el corte ingles', 'aliexpress', 'zara', 'miravia', 'temu', 'pccomponentes'] },
 ].map((c, i) => ({ ...c, order: i + 1 }))
 
 /** Copia ordenada por `order`. */

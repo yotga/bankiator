@@ -106,9 +106,11 @@ onMounted(async () => {
           <v-progress-circular indeterminate color="primary" size="48" />
         </div>
         <router-view v-else v-slot="{ Component, route: r }">
-          <transition name="page" mode="out-in">
-            <component :is="Component" :key="r.path" />
-          </transition>
+          <div class="page-stage">
+            <transition name="page">
+              <component :is="Component" :key="r.path" />
+            </transition>
+          </div>
         </router-view>
       </v-container>
     </v-main>

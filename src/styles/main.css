@@ -32,24 +32,31 @@ body {
   border-color: rgba(255, 255, 255, 0.06);
 }
 
-/* ---------- Transición de página (<= 400 ms) ---------- */
-.page-enter-active {
-  transition:
-    opacity 260ms var(--mb-ease),
-    transform 260ms var(--mb-ease);
+/* ---------- Transición de página (500 ms) ---------- */
+/* Empuje lateral: la página nueva entra desde la izquierda y empuja a la vieja hacia la derecha.
+   Ambas se animan a la vez; la saliente se superpone en posición absoluta. */
+.page-stage {
+  position: relative;
+  overflow-x: clip;
 }
+.page-enter-active,
 .page-leave-active {
   transition:
-    opacity 140ms ease-in,
-    transform 140ms ease-in;
+    opacity 500ms var(--mb-ease),
+    transform 500ms var(--mb-ease);
+}
+.page-leave-active {
+  position: absolute;
+  inset: 0 0 auto 0;
+  pointer-events: none;
 }
 .page-enter-from {
   opacity: 0;
-  transform: translateY(14px);
+  transform: translateX(-100%);
 }
 .page-leave-to {
   opacity: 0;
-  transform: translateY(-6px);
+  transform: translateX(100%);
 }
 
 /* ---------- Aparición escalonada de contenidos ---------- */

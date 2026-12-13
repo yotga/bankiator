@@ -12,6 +12,8 @@ async function go(page: Page, route: 'dashboard' | 'movements' | 'categories' | 
   const side = page.getByTestId(`nav-${route}`)
   await ((await side.isVisible()) ? side : page.getByTestId(`bnav-${route}`)).click()
   await expect(page).toHaveURL(new RegExp(`#/${route}$`))
+  // La transición de empuje mantiene la página saliente en el DOM hasta que termina
+  await expect(page.locator('.page-leave-active')).toHaveCount(0)
 }
 
 /** Importa los CSV indicados aceptando las propuestas del asistente. */
