@@ -62,7 +62,7 @@ test('primer uso, importación secuencial de 3 CSV y contadores del dashboard', 
   await go(page, 'dashboard')
   await expect(page.getByTestId('nav-dashboard')).toHaveClass(/v-list-item--active/)
   await expect(page.getByTestId('stat-value')).toHaveText(EXPECTED_STATS)
-  for (const id of ['chart-income', 'chart-expense', 'chart-net', 'chart-balance', 'chart-category-pie', 'chart-category-monthly']) {
+  for (const id of ['chart-income', 'chart-expense', 'chart-net', 'chart-balance', 'chart-account-income', 'chart-account-expense', 'chart-category-pie', 'chart-category-monthly']) {
     await expect(page.getByTestId(id).locator('canvas').first()).toBeVisible()
   }
 

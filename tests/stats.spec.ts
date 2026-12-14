@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { totals, balanceAt, monthlySeries, chartPeriod, monthRange, expenseByCategory, monthlyExpenseByCategory, type SourceMovements } from '@/domain/stats'
+import { totals, balanceAt, monthlySeries, chartPeriod, monthRange, expenseByCategory, monthlyExpenseByCategory, monthlyBySource, type SourceMovements } from '@/domain/stats'
 import type { Movement } from '@/domain/types'
 
 let n = 0
@@ -107,5 +107,30 @@ describe('6.1 gastos por categoría', () => {
     expect(series.get(null)).toEqual([0, 0, 25])
     const total = [...series.values()].reduce((s, v) => s + v[2], 0)
     expect(total).toBe(165)
+  })
+})
+
+describe('1.1 ingresos y gastos mensuales por cuenta', () => {
+  const months = ['2024-03', '2024-04']
+  it('secciones de un mes con dos cuentas', () => {
+    const ms = [mv('A', '2024-03-01', 1000), mv('A', '2024-03-02', 200), mv('B', '2024-03-03', 300), mv('A', '2024-03-04', -300), mv('A', '2024-03-05', -100), mv('B', '2024-03-06', -50)]
+    const r = monthlyBySource(ms, months)
+    expect(r.get('A')).toEqual({ income: [1200, 0], expense: [400, 0] })
+    expect(r.get('B')).toEqual({ income: [300, 0], expense: [50, 0] })
+  })
+  it('cuenta sin ingresos en un mes a 0 y movimientos fuera del periodo ignorados', () => {
+    const ms = [mv('A', '2024-02-01', 999), mv('A', '2024-04-01', 10), mv('B', '2024-04-02', -5), mv('B', '2024-05-01', 7)]
+    const r = monthlyBySource(ms, months)
+    expect(r.get('A')).toEqual({ income: [0, 10], expense: [0, 0] })
+    expect(r.get('B')).toEqual({ income: [0, 0], expense: [0, 5] })
+  })
+  it('la suma por mes coincide con monthlySeries con importes decimales', () => {
+    const ms = [mv('A', '2024-03-01', 0.1), mv('B', '2024-03-02', 0.2), mv('A', '2024-03-03', -0.1), mv('B', '2024-03-04', -0.2), mv('C', '2024-04-01', -99.99), mv('A', '2024-04-02', 33.33)]
+    const r = [...monthlyBySource(ms, months).values()]
+    const series = monthlySeries(ms, [], months)
+    months.forEach((_, i) => {
+      expect(Math.round(r.reduce((s, x) => s + x.income[i], 0) * 100) / 100).toBe(series[i].income)
+      expect(Math.round(r.reduce((s, x) => s + x.expense[i], 0) * 100) / 100).toBe(series[i].expense)
+    })
   })
 })

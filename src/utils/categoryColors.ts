@@ -18,3 +18,11 @@ export function categoryColor(order: number | null, dark = false): string {
   const i = (((order - 1) % palette.length) + palette.length) % palette.length
   return palette[i]
 }
+
+/**
+ * Color de la cuenta (CSV) en la posición `index` (1..N) de la lista de CSV.
+ * Reutiliza la paleta categórica, sin el gris reservado a Desconocida.
+ */
+export function accountColor(index: number, dark = false): string {
+  return categoryColor(index, dark)
+}

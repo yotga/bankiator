@@ -162,3 +162,32 @@ export function monthlyExpenseByCategory(movements: Movement[], categoryIdOf: Ca
   for (const values of out.values()) values.forEach((v, i) => (values[i] = round2(v)))
   return out
 }
+
+/** Ingresos y gastos (en valor absoluto) de un CSV, alineados con los meses del periodo. */
+export interface SourceMonthly {
+  income: number[]
+  expense: number[]
+}
+
+/**
+ * Ingresos y gastos mensuales por CSV: para cada CSV con algún movimiento en el periodo,
+ * arrays alineados con `months` (0 si no hubo importe ese mes). Fuera del periodo se ignora.
+ */
+export function monthlyBySource(movements: Movement[], months: string[]): Map<string, SourceMonthly> {
+  const index = new Map(months.map((mo, i) => [mo, i]))
+  const out = new Map<string, SourceMonthly>()
+  for (const m of movements) {
+    if (m.amount === 0) continue
+    const i = index.get(m.date.slice(0, 7))
+    if (i === undefined) continue
+    let s = out.get(m.sourceId)
+    if (!s) out.set(m.sourceId, (s = { income: new Array(months.length).fill(0), expense: new Array(months.length).fill(0) }))
+    if (m.amount > 0) s.income[i] += m.amount
+    else s.expense[i] -= m.amount
+  }
+  for (const s of out.values()) {
+    s.income.forEach((v, i) => (s.income[i] = round2(v)))
+    s.expense.forEach((v, i) => (s.expense[i] = round2(v)))
+  }
+  return out
+}

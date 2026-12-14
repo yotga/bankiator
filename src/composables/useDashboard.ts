@@ -6,6 +6,7 @@ import {
   balanceAt,
   chartPeriod,
   expenseByCategory,
+  monthlyBySource,
   monthlyExpenseByCategory,
   monthlySeries,
   totals,
@@ -25,6 +26,14 @@ export interface CategorySlice extends CategoryKey {
 }
 
 export interface CategorySeries extends CategoryKey {
+  values: number[]
+}
+
+/** Serie mensual de una cuenta (CSV); `colorIndex` = posición 1..N en la lista completa de CSV. */
+export interface AccountSeries {
+  id: string
+  name: string
+  colorIndex: number
   values: number[]
 }
 
@@ -70,7 +79,26 @@ export function useDashboard() {
     inOrder(monthlyExpenseByCategory(filters.filteredMovements, categoryIdOf, months.value)).map(({ data, ...k }) => ({ ...k, values: data })),
   )
 
+  const bySource = computed(() => monthlyBySource(filters.filteredMovements, months.value))
+  /** Series por cuenta: CSV seleccionados en el orden de la app, omitiendo las que son todo 0. */
+  function accountSeries(kind: 'income' | 'expense'): AccountSeries[] {
+    const out: AccountSeries[] = []
+    sources.sources.forEach((s, i) => {
+      if (!filters.selectedSet.has(s.id)) return
+      const data = bySource.value.get(s.id)?.[kind]
+      if (!data || data.every((v) => v === 0)) return
+      // Los gastos se representan como salidas (negativos), sin -0
+      const values = kind === 'expense' ? data.map((v) => (v === 0 ? 0 : -v)) : data
+      out.push({ id: s.id, name: s.name, colorIndex: i + 1, values })
+    })
+    return out
+  }
+  const accountIncomeMonthly = computed(() => accountSeries('income'))
+  const accountExpenseMonthly = computed(() => accountSeries('expense'))
+
   return {
+    accountIncomeMonthly,
+    accountExpenseMonthly,
     categorySlices,
     categoryMonthly,
     income: computed(() => sums.value.income),

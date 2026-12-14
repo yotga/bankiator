@@ -9,6 +9,7 @@ import StatCard from '@/components/StatCard.vue'
 import MonthlyChart from '@/components/MonthlyChart.vue'
 import CategoryPieChart from '@/components/CategoryPieChart.vue'
 import CategoryMonthlyChart from '@/components/CategoryMonthlyChart.vue'
+import AccountMonthlyChart from '@/components/AccountMonthlyChart.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ImportDropzone from '@/components/ImportDropzone.vue'
 import { formatAmount, formatDate, formatMonth } from '@/utils/format'
@@ -113,8 +114,31 @@ const expenseValues = computed(() => d.series.value.map((p) => (p.expense === 0 
         </v-row>
 
         <v-row class="mt-1">
+          <v-col cols="12" lg="6">
+            <AccountMonthlyChart
+              title="Ingresos por cuenta y mes"
+              subtitle="Suma de importes positivos de cada CSV"
+              :months="d.months.value"
+              :series="d.accountIncomeMonthly.value"
+              :index="7"
+              testid="chart-account-income"
+            />
+          </v-col>
+          <v-col cols="12" lg="6">
+            <AccountMonthlyChart
+              title="Gastos por cuenta y mes"
+              subtitle="Suma de importes negativos de cada CSV"
+              :months="d.months.value"
+              :series="d.accountExpenseMonthly.value"
+              :index="8"
+              testid="chart-account-expense"
+            />
+          </v-col>
+        </v-row>
+
+        <v-row class="mt-1">
           <v-col cols="12" lg="5">
-            <CategoryPieChart title="Gastos por categoría" subtitle="Suma de importes negativos" :slices="d.categorySlices.value" :index="7" testid="chart-category-pie" />
+            <CategoryPieChart title="Gastos por categoría" subtitle="Suma de importes negativos" :slices="d.categorySlices.value" :index="9" testid="chart-category-pie" />
           </v-col>
           <v-col cols="12" lg="7">
             <CategoryMonthlyChart
@@ -122,7 +146,7 @@ const expenseValues = computed(() => d.series.value.map((p) => (p.expense === 0 
               subtitle="Suma de importes negativos de cada categoría"
               :months="d.months.value"
               :series="d.categoryMonthly.value"
-              :index="8"
+              :index="10"
               testid="chart-category-monthly"
             />
           </v-col>
