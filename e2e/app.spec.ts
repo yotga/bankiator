@@ -184,6 +184,80 @@ test('funciona sin conexión tras la primera carga', async ({ page, context }) =
   await context.setOffline(false)
 })
 
+test('listado: totales fijos al desplazarse, filtro de tipo y búsqueda', async ({ page }) => {
+  await importFiles(page, SAMPLES)
+  await go(page, 'movements')
+  const values = page.getByTestId('total-value')
+  await expect(values).toHaveCount(3)
+
+  // Página de 250 filas y desplazamiento hasta el final: los totales siguen a la vista
+  await page.locator('.v-data-table-footer__items-per-page .v-select').click()
+  await page.getByRole('option', { name: '250' }).click()
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await expect(page.getByTestId('movements-table').locator('.v-data-table-footer')).toBeInViewport()
+  await expect(page.getByTestId('list-totals')).toBeInViewport({ ratio: 1 })
+  const totalsBox = (await page.getByTestId('list-totals').boundingBox())!
+  const barBox = (await page.locator('.app-bar').boundingBox())!
+  expect(totalsBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 1)
+
+  // Filtro de tipo: Ingresos deja los gastos a 0 y el balance igual a los ingresos
+  const all = await values.allInnerTexts()
+  await page.getByTestId('type-income').click()
+  await expect(values.nth(1)).toHaveText('0,00 €')
+  await expect(values.nth(0)).toHaveText(all[0])
+  await expect(values.nth(2)).toHaveText(all[0])
+  await page.getByTestId('type-all').click()
+  await expect(values).toHaveText(all)
+
+  // La búsqueda recalcula los totales sobre las filas que quedan
+  await page.getByTestId('search').locator('input').fill('zzzz-sin-resultados')
+  await expect(values).toHaveText(['0,00 €', '0,00 €', '0,00 €'])
+})
+
+/** "1.234,56 €" → 1234.56 */
+const parseAmount = (text: string) => Number(text.replace(/[^\d,-]/g, '').replace(',', '.'))
+const fmtAmount = (n: number) => `${new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }).format(n)} €`
+
+test('editar la fecha de un movimiento: persiste tras recargar y cambia el mes en el dashboard', async ({ page }) => {
+  await importFiles(page, SAMPLES)
+  await go(page, 'movements')
+  const setRange = async (from: string, to: string) => {
+    await page.getByTestId('date-from').locator('input[placeholder="dd-mm-aaaa"]').fill(from)
+    await page.getByTestId('date-to').locator('input[placeholder="dd-mm-aaaa"]').fill(to)
+  }
+  await setRange('01-03-2024', '31-03-2024')
+  await page.getByTestId('type-income').click()
+  const values = page.getByTestId('total-value')
+  const marchIncome = parseAmount(await values.first().innerText())
+
+  // Primer ingreso de marzo: se mueve a febrero
+  const row = page.locator('[data-testid="movements-table"] tbody tr').first()
+  const description = await row.locator('td').nth(1).innerText()
+  const amount = parseAmount(await row.locator('td').nth(2).innerText())
+  const original = await row.locator('td').first().innerText()
+  await row.getByTestId('edit-date').click()
+  const dialog = page.getByTestId('edit-date-dialog')
+  await dialog.getByTestId('edit-date-field').locator('input').fill('15-02-2024')
+  await dialog.getByTestId('edit-date-save').click()
+  await expect(dialog).toBeHidden()
+  const expectedMarch = fmtAmount(Math.round((marchIncome - amount) * 100) / 100)
+  await expect(values.first()).toHaveText(expectedMarch)
+
+  // Tras recargar: la fecha editada y su marca persisten
+  await page.reload()
+  await go(page, 'movements')
+  await setRange('01-02-2024', '29-02-2024')
+  await page.getByTestId('search').locator('input').fill(description)
+  const edited = page.locator('[data-testid="movements-table"] tbody tr', { hasText: '15-02-2024' }).first()
+  await expect(edited).toBeVisible()
+  await expect(edited.getByTestId('date-edited')).toHaveAttribute('data-original', original)
+
+  // El dashboard cuenta el ingreso en febrero y no en marzo
+  await go(page, 'dashboard')
+  await setRange('01-03-2024', '31-03-2024')
+  await expect(page.getByTestId('stat-income').getByTestId('stat-value')).toHaveText(expectedMarch)
+})
+
 test.describe('pantalla estrecha (375 px)', () => {
   test.use({ viewport: { width: 375, height: 812 } })
 

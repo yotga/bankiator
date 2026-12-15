@@ -175,6 +175,255 @@ describe('8.5 MovementsView', () => {
   })
 })
 
+const CSV_TOTALS = [
+  'Fecha;Concepto;Importe;Saldo',
+  '01/03/2024;Nómina;1.200,00;1.200,00',
+  '02/03/2024;Seguro hogar;-45,90;1.154,10',
+  '03/03/2024;MERCADONA compra;-20,00;1.134,10',
+  '04/03/2024;Ajuste;0,00;1.134,10',
+].join('\n')
+
+async function mountTotals(csv = CSV_TOTALS) {
+  await useSourcesStore().add(newSource('Cuenta', csv))
+  const w = mount(MovementsView, mountOptions())
+  await flushPromises()
+  return w
+}
+const rowAmounts = (w: ReturnType<typeof mount>) => w.findAll('[data-testid="movements-table"] tbody tr').map((tr) => tr.findAll('td')[2]?.text())
+const totalsOf = (w: ReturnType<typeof mount>) =>
+  ['income', 'expense', 'balance'].map((k) => w.get(`[data-testid="total-${k}"] [data-testid="total-value"]`).text())
+async function chooseType(w: ReturnType<typeof mount>, type: 'all' | 'income' | 'expense') {
+  await w.get(`[data-testid="type-${type}"]`).trigger('click')
+  await nextTick()
+}
+
+describe('3.1 filtro por tipo de movimiento', () => {
+  it('Todos por defecto; solo ingresos; solo gastos', async () => {
+    const w = await mountTotals()
+    expect(rowAmounts(w)).toEqual(['0,00 €', '-20,00 €', '-45,90 €', '1.200,00 €'])
+    expect(w.get('[data-testid="type-all"]').classes()).toContain('v-btn--active')
+    await chooseType(w, 'income')
+    expect(rowAmounts(w)).toEqual(['1.200,00 €'])
+    await chooseType(w, 'expense')
+    expect(rowAmounts(w)).toEqual(['-20,00 €', '-45,90 €'])
+    expect(w.get('[data-testid="movements-total"]').text()).toContain('2 movimientos')
+  })
+  it('importe cero: solo con Todos', async () => {
+    const w = await mountTotals()
+    expect(rowAmounts(w)).toContain('0,00 €')
+    await chooseType(w, 'income')
+    expect(rowAmounts(w)).not.toContain('0,00 €')
+    await chooseType(w, 'expense')
+    expect(rowAmounts(w)).not.toContain('0,00 €')
+  })
+  it('combinado con la búsqueda', async () => {
+    const w = await mountTotals(CSV)
+    await w.get('[data-testid="search"] input').setValue('mercadona')
+    await nextTick()
+    await chooseType(w, 'expense')
+    expect(rowAmounts(w)).toEqual(['-1.500,00 €', '-20,00 €'])
+    await chooseType(w, 'income')
+    expect(w.get('[data-testid="movements-table"] tbody').text()).toContain('No hay movimientos para los filtros actuales')
+  })
+  it('vuelve a la primera página al cambiar', async () => {
+    await useSourcesStore().add(newSource('Grande', csvWith(120)))
+    const w = mount(MovementsView, mountOptions())
+    await flushPromises()
+    await w.get('[data-testid="movements-table"] button[aria-label="Next page"], [data-testid="movements-table"] .v-pagination__next button').trigger('click')
+    await nextTick()
+    expect(w.get('[data-testid="movements-table"]').text()).toContain('51-100 de 120')
+    await chooseType(w, 'income')
+    expect(w.get('[data-testid="movements-table"]').text()).toContain('1-50 de 120')
+  })
+  it('no afecta al dashboard', async () => {
+    const w = await mountTotals()
+    await chooseType(w, 'expense')
+    w.unmount()
+    const d = mount(DashboardView, mountOptions())
+    await flushPromises()
+    expect(d.get('[data-testid="stat-income"] [data-testid="stat-value"]').attributes('aria-label')).toContain('1.200,00')
+  })
+})
+
+describe('3.2 totales del listado', () => {
+  it('sin filtros adicionales: Ingresos, Gastos (negativo) y Balance', async () => {
+    const w = await mountTotals()
+    expect(totalsOf(w)).toEqual(['1.200,00 €', '-65,90 €', '1.134,10 €'])
+    expect(w.get('[data-testid="total-income"] [data-testid="total-value"]').classes()).toContain('text-income-text')
+    expect(w.get('[data-testid="total-expense"] [data-testid="total-value"]').classes()).toContain('text-expense-text')
+    expect(w.get('[data-testid="total-balance"] [data-testid="total-value"]').classes()).toContain('text-income-text')
+  })
+  it('con búsqueda: solo las filas que quedan', async () => {
+    const w = await mountTotals()
+    await w.get('[data-testid="search"] input').setValue('mercadona')
+    await nextTick()
+    expect(rowAmounts(w)).toHaveLength(1)
+    expect(totalsOf(w)).toEqual(['0,00 €', '-20,00 €', '-20,00 €'])
+  })
+  it('con filtro Gastos: Ingresos 0 y Balance igual a Gastos', async () => {
+    const w = await mountTotals()
+    await chooseType(w, 'expense')
+    expect(totalsOf(w)).toEqual(['0,00 €', '-65,90 €', '-65,90 €'])
+    expect(w.get('[data-testid="total-balance"] [data-testid="total-value"]').classes()).toContain('text-expense-text')
+  })
+  it('con filtros compartidos: se actualizan al cambiar el rango', async () => {
+    const w = await mountTotals()
+    useFiltersStore().dateFrom = '2024-03-02'
+    await nextTick()
+    expect(totalsOf(w)).toEqual(['0,00 €', '-65,90 €', '-65,90 €'])
+  })
+  it('independientes de la paginación (2.000 movimientos, 50 por página)', async () => {
+    await useSourcesStore().add(newSource('Grande', csvWith(2000)))
+    const w = mount(MovementsView, mountOptions())
+    await flushPromises()
+    expect(w.findAll('[data-testid="movements-table"] tbody tr')).toHaveLength(50)
+    expect(totalsOf(w)).toEqual(['2.000,00 €', '0,00 €', '2.000,00 €'])
+  })
+  it('sin resultados: todo a 0,00', async () => {
+    const w = await mountTotals()
+    await w.get('[data-testid="search"] input').setValue('zzz')
+    await nextTick()
+    expect(totalsOf(w)).toEqual(['0,00 €', '0,00 €', '0,00 €'])
+    // Gastos siempre con el color de gasto; el balance 0 no es negativo
+    expect(w.findAll('[data-testid="total-value"]').map((v) => v.attributes('data-sign'))).toEqual(['positive', 'negative', 'positive'])
+  })
+  it('balance negativo con el color de gasto', async () => {
+    const w = await mountTotals(CSV)
+    await w.get('[data-testid="search"] input').setValue('mercadona')
+    await nextTick()
+    expect(totalsOf(w)).toEqual(['0,00 €', '-1.520,00 €', '-1.520,00 €'])
+    expect(w.get('[data-testid="total-balance"] [data-testid="total-value"]').classes()).toContain('text-expense-text')
+  })
+})
+
+const CSV_EDIT = [
+  'Fecha;Concepto;Importe;Saldo',
+  '28/02/2024;Café;-2,00;98,00',
+  '01/03/2024;Seguro;-45,90;52,10',
+  '02/03/2024;Nómina;1.000,00;1.052,10',
+  '03/03/2024;MERCADONA compra;-20,00;1.032,10',
+].join('\n')
+
+const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T | null
+const descriptions = (w: ReturnType<typeof mount>) => w.findAll('[data-testid="movements-table"] tbody tr').map((tr) => tr.findAll('td')[1]?.text())
+const dateOf = (w: ReturnType<typeof mount>, desc: string) => w.findAll('[data-testid="movements-table"] tbody tr').find((tr) => tr.findAll('td')[1]?.text() === desc)!
+
+async function openEditFor(w: ReturnType<typeof mount>, desc: string) {
+  await dateOf(w, desc).get('[data-testid="edit-date"]').trigger('click')
+  await flushPromises()
+  expect($('[data-testid="edit-date-dialog"]')).not.toBeNull()
+}
+async function typeDate(text: string) {
+  const input = $<HTMLInputElement>('[data-testid="edit-date-field"] input')!
+  input.value = text
+  input.dispatchEvent(new Event('input'))
+  await flushPromises()
+}
+
+describe('4.1 marca de fecha editada', () => {
+  it('solo aparece en movimientos editados y muestra la fecha original', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('Cuenta', CSV_EDIT))
+    const w = mount(MovementsView, mountOptions())
+    await flushPromises()
+    expect(w.findAll('[data-testid="date-edited"]')).toHaveLength(0)
+    expect(w.findAll('[data-testid="edit-date"]')).toHaveLength(4)
+    expect(w.findAll('[data-testid="edit-date"]')[0].attributes('aria-label')).toBe('Editar fecha 03-03-2024')
+
+    const nomina = store.allMovements.find((m) => m.description === 'Nómina')!
+    await store.setMovementDate(nomina.id, '2024-02-28')
+    await flushPromises()
+    const marks = w.findAll('[data-testid="date-edited"]')
+    expect(marks).toHaveLength(1)
+    expect(marks[0].attributes('aria-label')).toBe('Fecha editada. Fecha original: 02-03-2024')
+    expect(dateOf(w, 'Nómina').find('[data-testid="date-edited"]').exists()).toBe(true)
+    expect(dateOf(w, 'Nómina').findAll('td')[0].text()).toBe('28-02-2024')
+  })
+})
+
+describe('4.2 edición de la fecha desde el listado', () => {
+  async function mountEdit() {
+    await useSourcesStore().add(newSource('Cuenta', CSV_EDIT))
+    const w = mount(MovementsView, mountOptions())
+    await flushPromises()
+    return w
+  }
+
+  it('cambiar la fecha: fila y orden actualizados, búsqueda y tipo conservados', async () => {
+    const w = await mountEdit()
+    await chooseType(w, 'expense')
+    await w.get('[data-testid="search"] input').setValue('o') // Seguro y MERCADONA compra
+    await nextTick()
+    expect(descriptions(w)).toEqual(['MERCADONA compra', 'Seguro'])
+
+    await openEditFor(w, 'MERCADONA compra')
+    expect($('[data-testid="edit-date-original"]')).toBeNull()
+    expect($('[data-testid="edit-date-restore"]')).toBeNull()
+    await typeDate('27-02-2024')
+    expect($<HTMLButtonElement>('[data-testid="edit-date-save"]')!.disabled).toBe(false)
+    $('[data-testid="edit-date-save"]')!.click()
+    await vi.waitFor(() => expect(useSourcesStore().allMovements[0].description).toBe('MERCADONA compra'))
+    await flushPromises()
+
+    expect(descriptions(w)).toEqual(['Seguro', 'MERCADONA compra'])
+    expect(dateOf(w, 'MERCADONA compra').findAll('td')[0].text()).toBe('27-02-2024')
+    expect((w.get('[data-testid="search"] input').element as HTMLInputElement).value).toBe('o')
+    expect(w.get('[data-testid="type-expense"]').classes()).toContain('v-btn--active')
+    expect(totalsOf(w)).toEqual(['0,00 €', '-65,90 €', '-65,90 €'])
+  })
+
+  it('fecha no válida: error de formato y la fecha no cambia', async () => {
+    const w = await mountEdit()
+    await openEditFor(w, 'Nómina')
+    await typeDate('31-02-2024')
+    expect($<HTMLButtonElement>('[data-testid="edit-date-save"]')!.disabled).toBe(true)
+    $('[data-testid="edit-date-field"] input')!.dispatchEvent(new Event('blur'))
+    await flushPromises()
+    expect($('[data-testid="edit-date-dialog"]')!.textContent).toContain('Usa el formato dd-mm-aaaa')
+    $('[data-testid="edit-date-save"]')!.click()
+    await flushPromises()
+    expect(useSourcesStore().allMovements.find((m) => m.description === 'Nómina')!.date).toBe('2024-03-02')
+  })
+
+  it('sale del rango filtrado: desaparece y deja de sumar', async () => {
+    const w = await mountEdit()
+    const filters = useFiltersStore()
+    filters.dateFrom = '2024-03-01'
+    filters.dateTo = '2024-03-31'
+    await nextTick()
+    expect(totalsOf(w)).toEqual(['1.000,00 €', '-65,90 €', '934,10 €'])
+    await openEditFor(w, 'Nómina')
+    await typeDate('28-02-2024')
+    $('[data-testid="edit-date-save"]')!.click()
+    await vi.waitFor(() => expect(descriptions(w)).not.toContain('Nómina'))
+    expect(totalsOf(w)).toEqual(['0,00 €', '-65,90 €', '-65,90 €'])
+  })
+
+  it('cancelar no cambia la fecha', async () => {
+    const w = await mountEdit()
+    await openEditFor(w, 'Nómina')
+    await typeDate('28-02-2024')
+    $('[data-testid="edit-date-cancel"]')!.click()
+    await flushPromises()
+    expect(useSourcesStore().allMovements.find((m) => m.description === 'Nómina')!.date).toBe('2024-03-02')
+    expect(w.findAll('[data-testid="date-edited"]')).toHaveLength(0)
+  })
+
+  it('restaurar la fecha original', async () => {
+    const w = await mountEdit()
+    const store = useSourcesStore()
+    await store.setMovementDate(store.allMovements.find((m) => m.description === 'Nómina')!.id, '2024-02-28')
+    await flushPromises()
+    await openEditFor(w, 'Nómina')
+    expect($('[data-testid="edit-date-original"]')!.textContent).toContain('02-03-2024')
+    $('[data-testid="edit-date-restore"]')!.click()
+    await vi.waitFor(() => expect(store.allMovements.find((m) => m.description === 'Nómina')!.date).toBe('2024-03-02'))
+    await flushPromises()
+    expect(dateOf(w, 'Nómina').findAll('td')[0].text()).toBe('02-03-2024')
+    expect(w.findAll('[data-testid="date-edited"]')).toHaveLength(0)
+  })
+})
+
 describe('8.6 SourcesView', () => {
   it('lista CSVs con origen del saldo y elimina con confirmación', async () => {
     const store = useSourcesStore()

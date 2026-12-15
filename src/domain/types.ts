@@ -7,7 +7,10 @@ export interface Movement {
   sourceId: string
   /** Posición cronológica dentro del CSV (0 = más antiguo). */
   seq: number
+  /** Fecha efectiva: la editada por el usuario si la hay, si no la del CSV. */
   date: IsoDate
+  /** Fecha leída del CSV; solo presente si el usuario ha editado la fecha. */
+  originalDate?: IsoDate
   description: string
   /** + ingreso, - gasto */
   amount: number

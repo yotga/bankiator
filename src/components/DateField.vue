@@ -4,7 +4,11 @@ import { formatDate, parseDisplayDate, toIso } from '@/utils/format'
 import type { IsoDate } from '@/domain/types'
 
 const props = defineProps<{ modelValue: IsoDate | null; label: string; errorMessages?: string | string[] }>()
-const emit = defineEmits<{ 'update:modelValue': [value: IsoDate | null] }>()
+const emit = defineEmits<{
+  'update:modelValue': [value: IsoDate | null]
+  /** Si el texto escrito es una fecha válida (o está vacío). */
+  'update:valid': [valid: boolean]
+}>()
 
 const text = ref(props.modelValue ? formatDate(props.modelValue) : '')
 const menu = ref(false)
@@ -28,6 +32,7 @@ function onInput(value: string) {
   }
   text.value = v.slice(0, 10)
   commit(false)
+  emit('update:valid', !text.value.trim() || parseDisplayDate(text.value.trim()) !== null)
 }
 
 function commit(showErrors = true) {
@@ -58,6 +63,7 @@ const pickerValue = computed<Date | null>({
     text.value = formatDate(iso)
     formatError.value = null
     emit('update:modelValue', iso)
+    emit('update:valid', true)
     menu.value = false
   },
 })
@@ -73,6 +79,7 @@ function clear() {
   text.value = ''
   formatError.value = null
   emit('update:modelValue', null)
+  emit('update:valid', true)
 }
 </script>
 

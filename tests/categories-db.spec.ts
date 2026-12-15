@@ -50,3 +50,37 @@ describe('2.1 IndexedDB v2: categorías, asignaciones y meta', () => {
     expect(await idb.listAssignments()).toEqual([])
   })
 })
+
+describe('1.1 IndexedDB v3: fechas editadas', () => {
+  it('guarda, lee, borra por CSV y borra todas las fechas editadas', async () => {
+    await idb.saveDateEdits({ sourceId: 's1', dates: { 0: '2024-02-28', 3: '2024-03-01' } })
+    await idb.saveDateEdits({ sourceId: 's2', dates: { 1: '2024-01-01' } })
+    const all = await idb.listDateEdits()
+    expect(all.find((r) => r.sourceId === 's1')?.dates).toEqual({ 0: '2024-02-28', 3: '2024-03-01' })
+    await idb.deleteDateEdits('s1')
+    expect((await idb.listDateEdits()).map((r) => r.sourceId)).toEqual(['s2'])
+    await idb.saveDateEdits({ sourceId: 's2', dates: {} })
+    expect(await idb.listDateEdits()).toEqual([])
+    await idb.saveDateEdits({ sourceId: 's3', dates: { 0: '2024-01-01' } })
+    await idb.clearDateEdits()
+    expect(await idb.listDateEdits()).toEqual([])
+  })
+
+  it('una base de datos de la versión 2 conserva CSV y asignaciones al abrirse en la versión 3', async () => {
+    const v2 = await openDB('movimientos-bancarios', 2, {
+      upgrade(database) {
+        database.createObjectStore('sources', { keyPath: 'id' })
+        database.createObjectStore('categories', { keyPath: 'id' })
+        database.createObjectStore('assignments', { keyPath: 'sourceId' })
+        database.createObjectStore('meta', { keyPath: 'key' })
+      },
+    })
+    await v2.put('sources', { id: 'old', name: 'Antiguo', fileName: 'a.csv', raw: enc('x'), hash: 'h', config, importedAt: '2024-01-01T00:00:00Z' })
+    await v2.put('assignments', { sourceId: 'old', signature: 'sig', categoryIds: ['a'] })
+    v2.close()
+
+    expect((await idb.listSources()).map((s) => s.name)).toEqual(['Antiguo'])
+    expect((await idb.listAssignments()).map((r) => r.categoryIds)).toEqual([['a']])
+    expect(await idb.listDateEdits()).toEqual([])
+  })
+})

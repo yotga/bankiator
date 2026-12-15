@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { StoredSource } from '@/domain/types'
+import type { IsoDate, StoredSource } from '@/domain/types'
 import type { Category } from '@/domain/categorize'
 
 /** Categoría asignada a cada movimiento de un CSV (por `seq`; `null` = Desconocida). */
@@ -8,6 +8,12 @@ export interface StoredAssignments {
   /** Firma de la configuración de categorías con la que se calcularon. */
   signature: string
   categoryIds: (string | null)[]
+}
+
+/** Fechas editadas por el usuario en los movimientos de un CSV (por `seq`). */
+export interface StoredDateEdits {
+  sourceId: string
+  dates: Record<number, IsoDate>
 }
 
 export interface MetaEntry {
@@ -20,20 +26,23 @@ interface BanksDB extends DBSchema {
   categories: { key: string; value: Category }
   assignments: { key: string; value: StoredAssignments }
   meta: { key: string; value: MetaEntry }
+  dateEdits: { key: string; value: StoredDateEdits }
 }
 
 const DB_NAME = 'movimientos-bancarios'
-const DB_VERSION = 2
+const DB_VERSION = 3
 let dbPromise: Promise<IDBPDatabase<BanksDB>> | null = null
 
 function db(): Promise<IDBPDatabase<BanksDB>> {
   dbPromise ??= openDB<BanksDB>(DB_NAME, DB_VERSION, {
     upgrade(database) {
-      // v1: CSVs importados. v2: categorías, asignaciones y metadatos (los CSV no se tocan).
+      // v1: CSVs importados. v2: categorías, asignaciones y metadatos. v3: fechas editadas.
+      // Cada versión solo añade almacenes: los datos existentes no se tocan.
       if (!database.objectStoreNames.contains('sources')) database.createObjectStore('sources', { keyPath: 'id' })
       if (!database.objectStoreNames.contains('categories')) database.createObjectStore('categories', { keyPath: 'id' })
       if (!database.objectStoreNames.contains('assignments')) database.createObjectStore('assignments', { keyPath: 'sourceId' })
       if (!database.objectStoreNames.contains('meta')) database.createObjectStore('meta', { keyPath: 'key' })
+      if (!database.objectStoreNames.contains('dateEdits')) database.createObjectStore('dateEdits', { keyPath: 'sourceId' })
     },
   })
   return dbPromise
@@ -94,6 +103,24 @@ export async function deleteAssignments(sourceId: string): Promise<void> {
 
 export async function clearAssignments(): Promise<void> {
   await (await db()).clear('assignments')
+}
+
+export async function listDateEdits(): Promise<StoredDateEdits[]> {
+  return (await db()).getAll('dateEdits')
+}
+
+/** Guarda las fechas editadas de un CSV; sin ninguna fecha se elimina el registro. */
+export async function saveDateEdits(record: StoredDateEdits): Promise<void> {
+  if (Object.keys(record.dates).length === 0) return deleteDateEdits(record.sourceId)
+  await (await db()).put('dateEdits', { sourceId: record.sourceId, dates: { ...record.dates } })
+}
+
+export async function deleteDateEdits(sourceId: string): Promise<void> {
+  await (await db()).delete('dateEdits', sourceId)
+}
+
+export async function clearDateEdits(): Promise<void> {
+  await (await db()).clear('dateEdits')
 }
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {

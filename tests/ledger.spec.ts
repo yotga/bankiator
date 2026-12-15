@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useSourcesStore } from '@/stores/sources'
+import { useCategoriesStore } from '@/stores/categories'
+import { useDashboard } from '@/composables/useDashboard'
 import * as idb from '@/db/idb'
 import { resetIndexedDb, csvWith, newSource, config, enc } from './helpers'
 import type { StoredSource } from '@/domain/types'
@@ -121,5 +123,119 @@ describe('4.2 sourcesStore', () => {
     expect(store.summaries[1].balanceComputed).toBe(true)
     expect(store.findByHash('h-b')?.name).toBe('B')
     expect(store.findByHash('zzz')).toBeUndefined()
+  })
+})
+
+describe('fechas editadas por el usuario', () => {
+  const CSV = [
+    'Fecha;Concepto;Importe;Saldo',
+    '27/02/2024;Café;-2,00;98,00',
+    '28/02/2024;Compra;-10,00;88,00',
+    '02/03/2024;Nómina;1.000,00;1.088,00',
+    '03/03/2024;Seguro;-45,90;1.042,10',
+  ].join('\n')
+  const byDesc = (store: ReturnType<typeof useSourcesStore>, d: string) => store.allMovements.find((m) => m.description === d)!
+
+  it('2.1 sin ediciones los movimientos no tienen fecha original y conservan el orden', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('A', CSV))
+    expect(store.allMovements.map((m) => [m.seq, m.date])).toEqual([
+      [0, '2024-02-27'],
+      [1, '2024-02-28'],
+      [2, '2024-03-02'],
+      [3, '2024-03-03'],
+    ])
+    expect(store.allMovements.every((m) => !('originalDate' in m))).toBe(true)
+  })
+
+  it('2.1 la fecha editada se aplica al recargar', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('A', CSV))
+    await store.setMovementDate(byDesc(store, 'Nómina').id, '2024-02-28')
+
+    setActivePinia(createPinia())
+    const reloaded = useSourcesStore()
+    await reloaded.load()
+    expect(byDesc(reloaded, 'Nómina')).toMatchObject({ date: '2024-02-28', originalDate: '2024-03-02', seq: 2 })
+  })
+
+  it('2.2 reordena la lista unificada y conserva saldo, importe y categoría', async () => {
+    const store = useSourcesStore()
+    const categories = useCategoriesStore()
+    await store.add(newSource('A', CSV))
+    const before = byDesc(store, 'Nómina')
+    const categoryBefore = categories.categoryIdOf(before)
+
+    await store.setMovementDate(before.id, '2024-02-27')
+    expect(store.allMovements.map((m) => m.description)).toEqual(['Café', 'Nómina', 'Compra', 'Seguro'])
+    const after = byDesc(store, 'Nómina')
+    expect(after).toMatchObject({ date: '2024-02-27', originalDate: '2024-03-02', balance: 1088, amount: 1000, seq: 2 })
+    expect(categories.categoryIdOf(after)).toBe(categoryBefore)
+    // Los movimientos del CSV quedan ordenados por fecha efectiva (los saldos del dashboard dependen de ello)
+    expect(store.sources[0].movements.map((m) => m.seq)).toEqual([0, 2, 1, 3])
+  })
+
+  it('2.2 restaurar con null o con la fecha original elimina la edición persistida', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('A', CSV))
+    const id = byDesc(store, 'Nómina').id
+
+    await store.setMovementDate(id, '2024-02-28')
+    expect(await idb.listDateEdits()).toEqual([{ sourceId: store.sources[0].id, dates: { 2: '2024-02-28' } }])
+    await store.setMovementDate(id, null)
+    expect(byDesc(store, 'Nómina').date).toBe('2024-03-02')
+    expect('originalDate' in byDesc(store, 'Nómina')).toBe(false)
+    expect(await idb.listDateEdits()).toEqual([])
+
+    await store.setMovementDate(id, '2024-02-28')
+    await store.setMovementDate(id, '2024-03-02')
+    expect('originalDate' in byDesc(store, 'Nómina')).toBe(false)
+    expect(await idb.listDateEdits()).toEqual([])
+  })
+
+  it('2.2 editar un movimiento inexistente falla', async () => {
+    const store = useSourcesStore()
+    await expect(store.setMovementDate('nope:0', '2024-01-01')).rejects.toThrow()
+  })
+
+  it('2.3 eliminar el CSV y reimportarlo da las fechas originales', async () => {
+    const store = useSourcesStore()
+    const a = await store.add(newSource('A', CSV))
+    await store.setMovementDate(byDesc(store, 'Nómina').id, '2024-02-28')
+    await store.remove(a.id)
+    expect(await idb.listDateEdits()).toEqual([])
+    await store.add(newSource('A', CSV))
+    expect(byDesc(store, 'Nómina').date).toBe('2024-03-02')
+  })
+
+  it('2.3 borrar todos los datos elimina las fechas editadas', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('A', CSV))
+    await store.setMovementDate(byDesc(store, 'Nómina').id, '2024-02-28')
+    await store.clearAll()
+    expect(await idb.listDateEdits()).toEqual([])
+  })
+
+  it('2.3 el rango del CSV refleja una fecha editada fuera del rango original', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('A', CSV))
+    await store.setMovementDate(byDesc(store, 'Café').id, '2024-04-15')
+    expect(store.summaries[0]).toMatchObject({ firstDate: '2024-02-28', lastDate: '2024-04-15' })
+    await store.setMovementDate(byDesc(store, 'Seguro').id, '2024-01-10')
+    expect(store.summaries[0]).toMatchObject({ firstDate: '2024-01-10', lastDate: '2024-04-15' })
+  })
+
+  it('2.4 mover un ingreso de marzo a febrero cambia los ingresos mensuales y el saldo de fin de mes', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('A', CSV))
+    const d = useDashboard()
+    const point = (month: string) => d.series.value.find((p) => p.month === month)!
+    expect([point('2024-02').income, point('2024-03').income]).toEqual([0, 1000])
+
+    await store.setMovementDate(byDesc(store, 'Nómina').id, '2024-02-28')
+    expect([point('2024-02').income, point('2024-03').income]).toEqual([1000, 0])
+    // Fin de febrero: último movimiento del día 28 por orden del CSV (la nómina, seq 2)
+    expect(point('2024-02').balance).toBe(1088)
+    expect(point('2024-03').balance).toBe(1042.1)
   })
 })

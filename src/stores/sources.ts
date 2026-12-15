@@ -12,6 +12,7 @@ export interface Source {
   hash: string
   config: ImportConfig
   importedAt: string
+  /** Ordenados por fecha efectiva y, dentro del día, por `seq`. */
   movements: Movement[]
   invalidCount: number
 }
@@ -40,7 +41,32 @@ function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-function build(stored: StoredSource): Source {
+/** Aplica una fecha editada a un movimiento (o la restaura si coincide con la del CSV o es `null`). */
+function withDate(m: Movement, date: IsoDate | null): Movement {
+  const original = m.originalDate ?? m.date
+  if (date === null || date === original) {
+    const { originalDate: _omit, ...rest } = m
+    return { ...rest, date: original }
+  }
+  return { ...m, date, originalDate: original }
+}
+
+/** Fechas editadas de un CSV, por `seq`, a partir de sus movimientos. */
+function dateEditsOf(movements: Movement[]): Record<number, IsoDate> {
+  const dates: Record<number, IsoDate> = {}
+  for (const m of movements) if (m.originalDate !== undefined) dates[m.seq] = m.date
+  return dates
+}
+
+/**
+ * Orden cronológico por fecha efectiva y, dentro del día, por `seq`. Sin fechas editadas
+ * coincide con el orden por `seq`; los saldos del dashboard dependen de este orden.
+ */
+function byDate(movements: Movement[]): Movement[] {
+  return [...movements].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.seq - b.seq))
+}
+
+function build(stored: StoredSource, dates: Record<number, IsoDate> = {}): Source {
   const { movements, invalid } = processSource(stored.raw, stored.config)
   return {
     id: stored.id,
@@ -49,7 +75,13 @@ function build(stored: StoredSource): Source {
     hash: stored.hash,
     config: stored.config,
     importedAt: stored.importedAt,
-    movements: movements.map((m) => ({ ...m, id: `${stored.id}:${m.seq}`, sourceId: stored.id })),
+    movements: byDate(
+      movements.map((m) => {
+        const movement: Movement = { ...m, id: `${stored.id}:${m.seq}`, sourceId: stored.id }
+        const edited = dates[m.seq]
+        return edited === undefined ? movement : withDate(movement, edited)
+      }),
+    ),
     invalidCount: invalid.length,
   }
 }
@@ -81,16 +113,25 @@ export const useSourcesStore = defineStore('sources', () => {
   const sourceNames = computed(() => new Map(sources.value.map((s) => [s.id, s.name])))
 
   const summaries = computed<SourceSummary[]>(() =>
-    sources.value.map((s) => ({
-      id: s.id,
-      name: s.name,
-      fileName: s.fileName,
-      count: s.movements.length,
-      firstDate: s.movements[0]?.date ?? null,
-      lastDate: s.movements[s.movements.length - 1]?.date ?? null,
-      balanceComputed: s.config.columns.balance === null,
-      importedAt: s.importedAt,
-    })),
+    sources.value.map((s) => {
+      // Con fechas editadas el orden por `seq` ya no garantiza el orden por fecha
+      let firstDate: IsoDate | null = null
+      let lastDate: IsoDate | null = null
+      for (const m of s.movements) {
+        if (firstDate === null || m.date < firstDate) firstDate = m.date
+        if (lastDate === null || m.date > lastDate) lastDate = m.date
+      }
+      return {
+        id: s.id,
+        name: s.name,
+        fileName: s.fileName,
+        count: s.movements.length,
+        firstDate,
+        lastDate,
+        balanceComputed: s.config.columns.balance === null,
+        importedAt: s.importedAt,
+      }
+    }),
   )
 
   const hasData = computed(() => sources.value.length > 0)
@@ -114,8 +155,9 @@ export const useSourcesStore = defineStore('sources', () => {
     if (loaded.value || loading.value) return
     loading.value = true
     try {
-      const stored = await idb.listSources()
-      const built = stored.map(build)
+      const [stored, edits] = await Promise.all([idb.listSources(), idb.listDateEdits()])
+      const datesBySource = new Map(edits.map((r) => [r.sourceId, r.dates]))
+      const built = stored.map((s) => build(s, datesBySource.get(s.id)))
       await useCategoriesStore().syncSources(built)
       sources.value = built
       loaded.value = true
@@ -155,17 +197,31 @@ export const useSourcesStore = defineStore('sources', () => {
     sources.value = sources.value.map((s) => (s.id === id ? { ...s, name: trimmed } : s))
   }
 
+  /**
+   * Edita la fecha de un movimiento; `null` (o la fecha original del CSV) la restaura.
+   * Solo cambia la fecha: saldo, categoría y posición en el CSV se conservan.
+   */
+  async function setMovementDate(movementId: string, date: IsoDate | null): Promise<void> {
+    const source = sources.value.find((s) => s.movements.some((m) => m.id === movementId))
+    if (!source) throw new Error(`No existe el movimiento ${movementId}`)
+    const movements = byDate(source.movements.map((m) => (m.id === movementId ? withDate(m, date) : m)))
+    await idb.saveDateEdits({ sourceId: source.id, dates: dateEditsOf(movements) })
+    sources.value = sources.value.map((s) => (s.id === source.id ? { ...s, movements } : s))
+  }
+
   async function remove(id: string): Promise<void> {
     await idb.deleteSource(id)
+    await idb.deleteDateEdits(id)
     await useCategoriesStore().forgetSource(id)
     sources.value = sources.value.filter((s) => s.id !== id)
   }
 
   async function clearAll(): Promise<void> {
     await idb.clearSources()
+    await idb.clearDateEdits()
     await useCategoriesStore().forgetAll()
     sources.value = []
   }
 
-  return { sources, loaded, loading, allMovements, sourceNames, summaries, hasData, isNameTaken, findByHash, load, add, rename, remove, clearAll }
+  return { sources, loaded, loading, allMovements, sourceNames, summaries, hasData, isNameTaken, findByHash, load, add, rename, setMovementDate, remove, clearAll }
 })
