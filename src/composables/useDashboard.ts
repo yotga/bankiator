@@ -48,13 +48,20 @@ export function useDashboard() {
     sources.sources.filter((s) => filters.selectedSet.has(s.id)).map((s) => ({ sourceId: s.id, movements: s.movements })),
   )
 
-  const sums = computed(() => totals(filters.filteredMovements))
+  /**
+   * Movimientos filtrados que cuentan en el dashboard: los no visibles (p. ej. traspasos entre
+   * cuentas propias) no suman en ingresos, gastos ni en el periodo de los gráficos. El saldo
+   * se sigue calculando con todos los movimientos (`selectedSources`).
+   */
+  const visible = computed(() => filters.filteredMovements.filter((m) => !m.hidden))
+
+  const sums = computed(() => totals(visible.value))
   const balance = computed(() => balanceAt(selectedSources.value, filters.effectiveTo))
   const balanceDetail = computed(() =>
     balance.value.perSource.map((p) => ({ ...p, name: sources.sourceNames.get(p.sourceId) ?? '' })),
   )
-  const months = computed(() => chartPeriod(filters.filteredMovements, filters.effectiveFrom, filters.effectiveTo))
-  const series = computed(() => monthlySeries(filters.filteredMovements, selectedSources.value, months.value))
+  const months = computed(() => chartPeriod(visible.value, filters.effectiveFrom, filters.effectiveTo))
+  const series = computed(() => monthlySeries(visible.value, selectedSources.value, months.value))
 
 
   /** Categorías en orden de presentación (por orden y Desconocida al final) que tienen datos. */
@@ -70,16 +77,16 @@ export function useDashboard() {
 
   /** Gasto total por categoría (tarta). */
   const categorySlices = computed<CategorySlice[]>(() =>
-    inOrder(expenseByCategory(filters.filteredMovements, categoryIdOf))
+    inOrder(expenseByCategory(visible.value, categoryIdOf))
       .filter((k) => k.data > 0)
       .map(({ data, ...k }) => ({ ...k, value: data })),
   )
   /** Gasto mensual por categoría (barras apiladas). */
   const categoryMonthly = computed<CategorySeries[]>(() =>
-    inOrder(monthlyExpenseByCategory(filters.filteredMovements, categoryIdOf, months.value)).map(({ data, ...k }) => ({ ...k, values: data })),
+    inOrder(monthlyExpenseByCategory(visible.value, categoryIdOf, months.value)).map(({ data, ...k }) => ({ ...k, values: data })),
   )
 
-  const bySource = computed(() => monthlyBySource(filters.filteredMovements, months.value))
+  const bySource = computed(() => monthlyBySource(visible.value, months.value))
   /** Series por cuenta: CSV seleccionados en el orden de la app, omitiendo las que son todo 0. */
   function accountSeries(kind: 'income' | 'expense'): AccountSeries[] {
     const out: AccountSeries[] = []

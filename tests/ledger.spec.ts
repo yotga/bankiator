@@ -239,3 +239,135 @@ describe('fechas editadas por el usuario', () => {
     expect(point('2024-03').balance).toBe(1042.1)
   })
 })
+
+describe('visibilidad de los movimientos', () => {
+  const CSV = [
+    'Fecha;Concepto;Importe;Saldo',
+    '27/02/2024;Café;-2,00;98,00',
+    '28/02/2024;Traspaso a ahorro;-500,00;-402,00',
+    '02/03/2024;Nómina;1.000,00;598,00',
+  ].join('\n')
+  const CSV_B = ['Fecha;Concepto;Importe;Saldo', '28/02/2024;Traspaso desde corriente;500,00;500,00'].join('\n')
+  const byDesc = (store: ReturnType<typeof useSourcesStore>, d: string) => store.allMovements.find((m) => m.description === d)!
+
+  it('1.2 capa IndexedDB: guarda, lista, elimina el registro vacío y borra', async () => {
+    await idb.saveHidden([
+      { sourceId: 'a', seqs: [1, 3] },
+      { sourceId: 'b', seqs: [0] },
+    ])
+    expect((await idb.listHidden()).sort((x, y) => x.sourceId.localeCompare(y.sourceId))).toEqual([
+      { sourceId: 'a', seqs: [1, 3] },
+      { sourceId: 'b', seqs: [0] },
+    ])
+    await idb.saveHidden([{ sourceId: 'a', seqs: [] }])
+    expect(await idb.listHidden()).toEqual([{ sourceId: 'b', seqs: [0] }])
+    await idb.deleteHidden('b')
+    expect(await idb.listHidden()).toEqual([])
+    await idb.saveHidden([{ sourceId: 'c', seqs: [2] }])
+    await idb.clearHidden()
+    expect(await idb.listHidden()).toEqual([])
+  })
+
+  it('1.2 abre una base v3 existente sin perder datos y con todo visible', async () => {
+    const { openDB } = await import('idb')
+    const v3 = await openDB('movimientos-bancarios', 3, {
+      upgrade(database) {
+        for (const [name, keyPath] of [
+          ['sources', 'id'],
+          ['categories', 'id'],
+          ['assignments', 'sourceId'],
+          ['meta', 'key'],
+          ['dateEdits', 'sourceId'],
+        ])
+          database.createObjectStore(name, { keyPath })
+      },
+    })
+    await v3.put('sources', { id: 's1', name: 'A', fileName: 'a.csv', raw: enc(CSV), hash: 'h', config, importedAt: '2024-01-01T00:00:00Z' })
+    await v3.put('dateEdits', { sourceId: 's1', dates: { 2: '2024-02-28' } })
+    v3.close()
+
+    const store = useSourcesStore()
+    await store.load()
+    expect(store.allMovements).toHaveLength(3)
+    expect(byDesc(store, 'Nómina').date).toBe('2024-02-28')
+    expect(store.allMovements.every((m) => !('hidden' in m))).toBe(true)
+    expect(await idb.listHidden()).toEqual([])
+  })
+
+  it('1.3 recién importados son visibles y un movimiento oculto sigue oculto al recargar', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('A', CSV))
+    expect(store.allMovements.every((m) => !('hidden' in m))).toBe(true)
+    await store.setHidden([byDesc(store, 'Traspaso a ahorro').id], true)
+
+    setActivePinia(createPinia())
+    const reloaded = useSourcesStore()
+    await reloaded.load()
+    expect(byDesc(reloaded, 'Traspaso a ahorro').hidden).toBe(true)
+    expect(byDesc(reloaded, 'Nómina').hidden).toBeUndefined()
+  })
+
+  it('1.4 ocultar y mostrar varios ids de distintos CSV persiste y no altera el movimiento', async () => {
+    const store = useSourcesStore()
+    const a = await store.add(newSource('A', CSV))
+    const b = await store.add(newSource('B', CSV_B))
+    const before = store.allMovements.map(({ hidden: _h, ...m }) => m)
+    const ids = [byDesc(store, 'Traspaso a ahorro').id, byDesc(store, 'Traspaso desde corriente').id]
+
+    await store.setHidden(ids, true)
+    expect(store.allMovements.filter((m) => m.hidden).map((m) => m.description)).toEqual(['Traspaso a ahorro', 'Traspaso desde corriente'])
+    expect(store.allMovements.map(({ hidden: _h, ...m }) => m)).toEqual(before)
+    expect(byDesc(store, 'Traspaso a ahorro')).toMatchObject({ date: '2024-02-28', amount: -500, balance: -402, seq: 1 })
+    expect((await idb.listHidden()).sort((x, y) => (x.sourceId === a.id ? -1 : y.sourceId === a.id ? 1 : 0))).toEqual([
+      { sourceId: a.id, seqs: [1] },
+      { sourceId: b.id, seqs: [0] },
+    ])
+
+    await store.setHidden([ids[0]], false)
+    expect('hidden' in byDesc(store, 'Traspaso a ahorro')).toBe(false)
+    expect(await idb.listHidden()).toEqual([{ sourceId: b.id, seqs: [0] }])
+  })
+
+  it('1.4 sin cambios reales no reemplaza los datos', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('A', CSV))
+    const sources = store.sources
+    await store.setHidden([byDesc(store, 'Nómina').id], false)
+    await store.setHidden([], true)
+    expect(store.sources).toBe(sources)
+  })
+
+  it('1.5 eliminar el CSV y reimportarlo deja todo visible', async () => {
+    const store = useSourcesStore()
+    const a = await store.add(newSource('A', CSV))
+    await store.setHidden([byDesc(store, 'Traspaso a ahorro').id], true)
+    await store.remove(a.id)
+    expect(await idb.listHidden()).toEqual([])
+    await store.add(newSource('A', CSV))
+    expect(store.allMovements.every((m) => !m.hidden)).toBe(true)
+  })
+
+  it('1.5 borrar todos los datos elimina la visibilidad', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('A', CSV))
+    await store.setHidden([byDesc(store, 'Traspaso a ahorro').id], true)
+    await store.clearAll()
+    expect(await idb.listHidden()).toEqual([])
+  })
+
+  it('1.5 editar la fecha y recalcular las categorías conservan la visibilidad', async () => {
+    const store = useSourcesStore()
+    const categories = useCategoriesStore()
+    await store.add(newSource('A', CSV))
+    const id = byDesc(store, 'Traspaso a ahorro').id
+    await store.setHidden([id], true)
+    await store.setMovementDate(id, '2024-03-05')
+    await categories.recalculate()
+    expect(byDesc(store, 'Traspaso a ahorro')).toMatchObject({ hidden: true, date: '2024-03-05', originalDate: '2024-02-28' })
+
+    setActivePinia(createPinia())
+    const reloaded = useSourcesStore()
+    await reloaded.load()
+    expect(byDesc(reloaded, 'Traspaso a ahorro')).toMatchObject({ hidden: true, date: '2024-03-05' })
+  })
+})

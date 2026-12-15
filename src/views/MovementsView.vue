@@ -13,6 +13,7 @@ import ListTotals from '@/components/ListTotals.vue'
 import DateField from '@/components/DateField.vue'
 import { totals } from '@/domain/stats'
 import { formatAmount, formatCount, formatDate, normalizeText } from '@/utils/format'
+import { parseAmount } from '@/domain/values'
 import type { IsoDate, Movement } from '@/domain/types'
 
 const sources = useSourcesStore()
@@ -29,6 +30,30 @@ const TYPE_OPTIONS: { value: TypeFilter; title: string }[] = [
   { value: 'income', title: 'Ingresos' },
   { value: 'expense', title: 'Gastos' },
 ]
+/** Filtro de visibilidad: solo afecta al listado. */
+type VisibilityFilter = 'all' | 'visible' | 'hidden'
+const visibilityFilter = ref<VisibilityFilter>('all')
+const VISIBILITY_OPTIONS: { value: VisibilityFilter; title: string }[] = [
+  { value: 'all', title: 'Todos' },
+  { value: 'visible', title: 'Visibles' },
+  { value: 'hidden', title: 'Ocultos' },
+]
+/** Filtro por importe: compara estrictamente el valor absoluto con la cantidad; solo afecta al listado. */
+type AmountOp = 'gt' | 'lt'
+const amountOp = ref<AmountOp>('gt')
+const amountText = ref<string | null>('')
+const AMOUNT_OPTIONS: { value: AmountOp; title: string }[] = [
+  { value: 'gt', title: 'Mayor que' },
+  { value: 'lt', title: 'Menor que' },
+]
+/** Cantidad del filtro en valor absoluto; `null` = sin filtro (vacía o no válida). */
+const amountParsed = computed<{ limit: number | null; error: string | null }>(() => {
+  const text = (amountText.value ?? '').trim()
+  if (!text) return { limit: null, error: null }
+  const value = parseAmount(text, ',', '.')
+  return value === null ? { limit: null, error: 'Cantidad no válida' } : { limit: Math.abs(value), error: null }
+})
+
 /** En pantallas estrechas cada movimiento se muestra como bloque de etiqueta/valor. */
 const { xs } = useDisplay()
 
@@ -44,11 +69,17 @@ interface Row extends Movement {
 const rows = computed<Row[]>(() => {
   const q = normalizeText(search.value.trim())
   const type = typeFilter.value
+  const visibility = visibilityFilter.value
+  const limit = amountParsed.value.limit
+  const op = amountOp.value
   const names = sources.sourceNames
   const out: Row[] = []
   filters.filteredMovements.forEach((m, order) => {
     if (type === 'income' && !(m.amount > 0)) return
     if (type === 'expense' && !(m.amount < 0)) return
+    if (visibility === 'visible' && m.hidden) return
+    if (visibility === 'hidden' && !m.hidden) return
+    if (limit !== null && !(op === 'gt' ? Math.abs(m.amount) > limit : Math.abs(m.amount) < limit)) return
     if (q && !normalizeText(m.description).includes(q)) return
     const categoryId = categories.categoryIdOf(m)
     const category = categoryId === null ? null : categories.byId.get(categoryId)!
@@ -63,13 +94,15 @@ const rows = computed<Row[]>(() => {
   return out
 })
 
-/** Totales de todas las filas filtradas (no solo de la página visible). */
+/** Totales de todas las filas filtradas (no solo de la página visible), sin los movimientos no visibles. */
 const listTotals = computed(() => {
-  const t = totals(rows.value)
+  const t = totals(rows.value.filter((r) => !r.hidden))
   return { income: t.income, expense: t.expense === 0 ? 0 : -t.expense, balance: t.net }
 })
 
 const headers = [
+  // Ascendente: primero los no visibles
+  { title: 'Visible', key: 'hidden', align: 'center' as const, width: 90, sortRaw: (a: Row, b: Row) => Number(!a.hidden) - Number(!b.hidden) },
   { title: 'Fecha', key: 'date', width: 160, sortRaw: (a: Row, b: Row) => a.order - b.order },
   { title: 'Descripción', key: 'description', sort: (a: string, b: string) => a.localeCompare(b, 'es', { sensitivity: 'base' }) },
   { title: 'Importe', key: 'amount', align: 'end' as const, width: 150 },
@@ -118,6 +151,42 @@ async function saveDate(date: IsoDate | null) {
   }
 }
 
+/* ---------- Visibilidad de los movimientos ---------- */
+const visibilityError = ref<string | null>(null)
+const rowProps = ({ item }: { item: Row }) => (item.hidden ? { class: 'row--hidden', 'data-hidden': 'true' } : {})
+
+async function applyHidden(ids: string[], hidden: boolean): Promise<boolean> {
+  visibilityError.value = null
+  try {
+    await sources.setHidden(ids, hidden)
+    return true
+  } catch (e) {
+    visibilityError.value = e instanceof Error ? e.message : 'No se ha podido cambiar la visibilidad'
+    return false
+  }
+}
+
+/** Cambio masivo: se fijan los ids al abrir la confirmación para que el recuento sea el aplicado. */
+const bulk = ref<{ hidden: boolean; ids: string[] } | null>(null)
+const bulkSaving = ref(false)
+const bulkOpen = computed({
+  get: () => bulk.value !== null,
+  set: (open) => {
+    if (!open && !bulkSaving.value) bulk.value = null
+  },
+})
+function openBulk(hidden: boolean) {
+  if (rows.value.length === 0) return
+  bulk.value = { hidden, ids: rows.value.map((r) => r.id) }
+}
+async function confirmBulk() {
+  if (!bulk.value) return
+  bulkSaving.value = true
+  const ok = await applyHidden(bulk.value.ids, bulk.value.hidden)
+  bulkSaving.value = false
+  if (ok) bulk.value = null
+}
+
 /** Texto del pie ("1-50 de 2.000") con el formato de números de la aplicación. */
 const pageText = computed(() => {
   const total = rows.value.length
@@ -147,12 +216,30 @@ const pageText = computed(() => {
       <FiltersBar />
       <RecalcAlert />
       <v-card class="mb-surface stagger" style="--i: 1" data-testid="movements-card">
-        <div class="d-flex align-center flex-wrap ga-3 pa-4">
+        <div class="d-flex align-center flex-wrap ga-3 px-4 pt-4 pb-2">
           <div>
             <div class="text-subtitle-1 font-weight-bold">Movimientos</div>
             <div class="text-caption text-medium-emphasis" data-testid="movements-total">{{ formatCount(rows.length) }} movimientos</div>
           </div>
           <v-spacer />
+          <v-menu location="bottom end">
+            <template #activator="{ props: menu }">
+              <v-btn
+                v-bind="menu"
+                variant="text"
+                prepend-icon="mdi-eye-settings-outline"
+                append-icon="mdi-menu-down"
+                :disabled="rows.length === 0"
+                data-testid="bulk-visibility"
+              >
+                Visibilidad
+              </v-btn>
+            </template>
+            <v-list density="compact">
+              <v-list-item prepend-icon="mdi-eye-outline" title="Mostrar todos los filtrados" data-testid="bulk-show" @click="openBulk(false)" />
+              <v-list-item prepend-icon="mdi-eye-off-outline" title="Ocultar todos los filtrados" data-testid="bulk-hide" @click="openBulk(true)" />
+            </v-list>
+          </v-menu>
           <v-btn
             variant="text"
             prepend-icon="mdi-tag-arrow-right-outline"
@@ -162,6 +249,8 @@ const pageText = computed(() => {
           >
             Recalcular categorías
           </v-btn>
+        </div>
+        <div class="d-flex align-center flex-wrap ga-3 px-4 pb-4 toolbar-filters">
           <v-btn-toggle
             v-model="typeFilter"
             mandatory
@@ -176,6 +265,48 @@ const pageText = computed(() => {
           >
             <v-btn v-for="opt in TYPE_OPTIONS" :key="opt.value" :value="opt.value" size="small" :data-testid="`type-${opt.value}`">{{ opt.title }}</v-btn>
           </v-btn-toggle>
+          <v-btn-toggle
+            v-model="visibilityFilter"
+            mandatory
+            density="compact"
+            variant="outlined"
+            divided
+            color="primary"
+            aria-label="Visibilidad"
+            data-testid="visibility-filter"
+            @update:model-value="page = 1"
+          >
+            <v-btn v-for="opt in VISIBILITY_OPTIONS" :key="opt.value" :value="opt.value" size="small" :data-testid="`visibility-${opt.value}`">{{ opt.title }}</v-btn>
+          </v-btn-toggle>
+          <div class="amount-filter d-flex align-start ga-2">
+            <v-btn-toggle
+              v-model="amountOp"
+              mandatory
+              density="compact"
+              variant="outlined"
+              divided
+              color="primary"
+              aria-label="Comparación del importe"
+              data-testid="amount-op"
+              @update:model-value="page = 1"
+            >
+              <v-btn v-for="opt in AMOUNT_OPTIONS" :key="opt.value" :value="opt.value" size="small" :data-testid="`amount-op-${opt.value}`">{{ opt.title }}</v-btn>
+            </v-btn-toggle>
+            <v-text-field
+              v-model="amountText"
+              placeholder="Importe"
+              aria-label="Importe en valor absoluto"
+              inputmode="decimal"
+              suffix="€"
+              clearable
+              hide-details="auto"
+              density="compact"
+              class="amount"
+              :error-messages="amountParsed.error ?? undefined"
+              data-testid="amount-filter"
+              @update:model-value="page = 1"
+            />
+          </div>
           <v-text-field
             v-model="search"
             placeholder="Buscar en la descripción"
@@ -188,6 +319,9 @@ const pageText = computed(() => {
             @update:model-value="page = 1"
           />
         </div>
+        <v-alert v-if="visibilityError" type="error" variant="tonal" density="compact" class="mx-4 mb-3" closable data-testid="visibility-error" @click:close="visibilityError = null">
+          {{ visibilityError }}
+        </v-alert>
         <v-divider />
         <v-data-table
           v-model:sort-by="sortBy"
@@ -195,6 +329,7 @@ const pageText = computed(() => {
           v-model:page="page"
           :headers="headers"
           :items="rows"
+          :row-props="rowProps"
           :items-per-page-options="[25, 50, 100, 250]"
           item-value="id"
           must-sort
@@ -207,6 +342,19 @@ const pageText = computed(() => {
           no-data-text="No hay movimientos para los filtros actuales"
           data-testid="movements-table"
         >
+          <template #[`item.hidden`]="{ item }">
+            <v-checkbox-btn
+              :model-value="!item.hidden"
+              density="compact"
+              class="visible-toggle"
+              true-icon="mdi-eye-outline"
+              false-icon="mdi-eye-off-outline"
+              :color="item.hidden ? undefined : 'primary'"
+              :aria-label="item.hidden ? `Mostrar ${item.description}` : `Ocultar ${item.description}`"
+              data-testid="visible-toggle"
+              @update:model-value="applyHidden([item.id], !$event)"
+            />
+          </template>
           <template #[`item.date`]="{ item }">
             <span class="date-cell">
               <span class="num">{{ formatDate(item.date) }}</span>
@@ -286,6 +434,25 @@ const pageText = computed(() => {
           </v-card-actions>
         </v-card>
       </v-dialog>
+
+      <v-dialog v-model="bulkOpen" max-width="440" :persistent="bulkSaving">
+        <v-card v-if="bulk" class="pa-2" data-testid="bulk-dialog">
+          <v-card-title class="text-h6">{{ bulk.hidden ? 'Ocultar movimientos' : 'Mostrar movimientos' }}</v-card-title>
+          <v-card-text data-testid="bulk-text">
+            Se marcarán como {{ bulk.hidden ? 'no visibles' : 'visibles' }}
+            <strong class="num" data-testid="bulk-count">{{ formatCount(bulk.ids.length) }}</strong>
+            {{ bulk.ids.length === 1 ? 'movimiento' : 'movimientos' }}: todos los que muestra el filtro actual, en todas las páginas.
+            <template v-if="bulk.hidden"> No contarán en los ingresos ni en los gastos del listado ni del dashboard.</template>
+          </v-card-text>
+          <v-card-actions>
+            <v-spacer />
+            <v-btn variant="text" :disabled="bulkSaving" data-testid="bulk-cancel" @click="bulk = null">Cancelar</v-btn>
+            <v-btn color="primary" variant="flat" :loading="bulkSaving" data-testid="bulk-confirm" @click="confirmBulk()">
+              {{ bulk.hidden ? 'Ocultar' : 'Mostrar' }}
+            </v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
     </template>
   </div>
 </template>
@@ -323,6 +490,18 @@ const pageText = computed(() => {
 .search {
   max-width: 320px;
   min-width: 200px;
+  flex: 1 1 200px;
+}
+.amount {
+  width: 140px;
+  flex: none;
+}
+/* Filas no visibles: atenuadas salvo el control de visibilidad */
+.movements-table :deep(tr.row--hidden > td:not(:first-child)) {
+  opacity: 0.5;
+}
+.movements-table :deep(tr.row--hidden .description) {
+  text-decoration: line-through;
 }
 .category {
   display: inline-flex;
@@ -353,9 +532,19 @@ const pageText = computed(() => {
   vertical-align: middle;
 }
 @media (max-width: 600px) {
-  .search {
+  .search,
+  .amount-filter {
     max-width: none;
     width: 100%;
+  }
+  .amount {
+    flex: 1 1 auto;
+  }
+  .toolbar-filters > .v-btn-toggle {
+    width: 100%;
+  }
+  .toolbar-filters > .v-btn-toggle > .v-btn {
+    flex: 1 1 0;
   }
 }
 </style>

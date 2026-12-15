@@ -16,6 +16,8 @@ export interface Movement {
   amount: number
   /** Saldo tras el movimiento: leído del CSV o calculado. */
   balance: number
+  /** Solo presente (`true`) si el usuario lo ha marcado como no visible: no cuenta en ingresos ni gastos. */
+  hidden?: boolean
 }
 
 export type Encoding = 'utf-8' | 'windows-1252'

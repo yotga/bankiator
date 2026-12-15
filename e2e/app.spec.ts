@@ -98,7 +98,7 @@ test('filtros compartidos entre dashboard y listado con actualización inmediata
 
   await go(page, 'movements')
   await expect(page.getByTestId('date-from').locator('input[placeholder="dd-mm-aaaa"]')).toHaveValue('01-03-2024')
-  const firstCells = page.locator('[data-testid="movements-table"] tbody tr td:first-child')
+  const firstCells = page.locator('[data-testid="movements-table"] tbody tr td:nth-child(2)')
   await expect(firstCells.first()).toHaveText(/^\d{2}-03-2024$/)
   const dates = await firstCells.allInnerTexts()
   expect(dates.length).toBeGreaterThan(0)
@@ -232,9 +232,9 @@ test('editar la fecha de un movimiento: persiste tras recargar y cambia el mes e
 
   // Primer ingreso de marzo: se mueve a febrero
   const row = page.locator('[data-testid="movements-table"] tbody tr').first()
-  const description = await row.locator('td').nth(1).innerText()
-  const amount = parseAmount(await row.locator('td').nth(2).innerText())
-  const original = await row.locator('td').first().innerText()
+  const description = await row.locator('td').nth(2).innerText()
+  const amount = parseAmount(await row.locator('td').nth(3).innerText())
+  const original = await row.locator('td').nth(1).innerText()
   await row.getByTestId('edit-date').click()
   const dialog = page.getByTestId('edit-date-dialog')
   await dialog.getByTestId('edit-date-field').locator('input').fill('15-02-2024')
@@ -256,6 +256,43 @@ test('editar la fecha de un movimiento: persiste tras recargar y cambia el mes e
   await go(page, 'dashboard')
   await setRange('01-03-2024', '31-03-2024')
   await expect(page.getByTestId('stat-income').getByTestId('stat-value')).toHaveText(expectedMarch)
+})
+
+test('ocultar traspasos: no cuentan en el dashboard, el saldo no cambia y persisten tras recargar', async ({ page }) => {
+  await importFiles(page, SAMPLES.slice(0, 2))
+  await go(page, 'dashboard')
+  const stat = (color: 'balance' | 'income' | 'expense') => page.getByTestId(`stat-${color}`).getByTestId('stat-value')
+  await expect(stat('expense')).not.toHaveText('0,00 €')
+  const [balance, income, expense] = await Promise.all([stat('balance').innerText(), stat('income').innerText(), stat('expense').innerText()])
+
+  // Listado: búsqueda + filtro por importe dejan solo los 6 traspasos de 500,00
+  await go(page, 'movements')
+  await page.getByTestId('search').locator('input').fill('transfer')
+  await page.getByTestId('amount-op-gt').click()
+  await page.getByTestId('amount-filter').locator('input').fill('499')
+  await expect(page.getByTestId('movements-total')).toHaveText('6 movimientos')
+
+  await page.getByTestId('bulk-visibility').click()
+  await page.getByTestId('bulk-hide').click()
+  const dialog = page.getByTestId('bulk-dialog')
+  await expect(dialog.getByTestId('bulk-count')).toHaveText('6')
+  await dialog.getByTestId('bulk-confirm').click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('[data-testid="movements-table"] tbody tr[data-hidden="true"]')).toHaveCount(6)
+  await expect(page.getByTestId('total-value')).toHaveText(['0,00 €', '0,00 €', '0,00 €'])
+
+  // Dashboard: los gastos bajan 3.000,00; ingresos y saldo no cambian
+  await go(page, 'dashboard')
+  await expect(stat('expense')).toHaveText(fmtAmount(Math.round((parseAmount(expense) - 3000) * 100) / 100))
+  await expect(stat('income')).toHaveText(income)
+  await expect(stat('balance')).toHaveText(balance)
+
+  // Tras recargar siguen ocultos
+  await page.reload()
+  await go(page, 'movements')
+  await page.getByTestId('visibility-hidden').click()
+  await expect(page.getByTestId('movements-total')).toHaveText('6 movimientos')
+  await expect(page.locator('[data-testid="movements-table"] tbody tr').first()).toContainText('Transfer to savings')
 })
 
 test.describe('pantalla estrecha (375 px)', () => {

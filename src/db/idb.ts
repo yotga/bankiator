@@ -16,6 +16,12 @@ export interface StoredDateEdits {
   dates: Record<number, IsoDate>
 }
 
+/** Movimientos de un CSV marcados como no visibles (por `seq`). */
+export interface StoredHidden {
+  sourceId: string
+  seqs: number[]
+}
+
 export interface MetaEntry {
   key: string
   value: unknown
@@ -27,22 +33,25 @@ interface BanksDB extends DBSchema {
   assignments: { key: string; value: StoredAssignments }
   meta: { key: string; value: MetaEntry }
   dateEdits: { key: string; value: StoredDateEdits }
+  hidden: { key: string; value: StoredHidden }
 }
 
 const DB_NAME = 'movimientos-bancarios'
-const DB_VERSION = 3
+const DB_VERSION = 4
 let dbPromise: Promise<IDBPDatabase<BanksDB>> | null = null
 
 function db(): Promise<IDBPDatabase<BanksDB>> {
   dbPromise ??= openDB<BanksDB>(DB_NAME, DB_VERSION, {
     upgrade(database) {
       // v1: CSVs importados. v2: categorías, asignaciones y metadatos. v3: fechas editadas.
+      // v4: movimientos no visibles.
       // Cada versión solo añade almacenes: los datos existentes no se tocan.
       if (!database.objectStoreNames.contains('sources')) database.createObjectStore('sources', { keyPath: 'id' })
       if (!database.objectStoreNames.contains('categories')) database.createObjectStore('categories', { keyPath: 'id' })
       if (!database.objectStoreNames.contains('assignments')) database.createObjectStore('assignments', { keyPath: 'sourceId' })
       if (!database.objectStoreNames.contains('meta')) database.createObjectStore('meta', { keyPath: 'key' })
       if (!database.objectStoreNames.contains('dateEdits')) database.createObjectStore('dateEdits', { keyPath: 'sourceId' })
+      if (!database.objectStoreNames.contains('hidden')) database.createObjectStore('hidden', { keyPath: 'sourceId' })
     },
   })
   return dbPromise
@@ -121,6 +130,28 @@ export async function deleteDateEdits(sourceId: string): Promise<void> {
 
 export async function clearDateEdits(): Promise<void> {
   await (await db()).clear('dateEdits')
+}
+
+export async function listHidden(): Promise<StoredHidden[]> {
+  return (await db()).getAll('hidden')
+}
+
+/** Guarda los movimientos no visibles de varios CSV en una transacción; sin ninguno se elimina el registro. */
+export async function saveHidden(records: StoredHidden[]): Promise<void> {
+  const tx = (await db()).transaction('hidden', 'readwrite')
+  for (const r of records) {
+    if (r.seqs.length === 0) await tx.store.delete(r.sourceId)
+    else await tx.store.put({ sourceId: r.sourceId, seqs: [...r.seqs] })
+  }
+  await tx.done
+}
+
+export async function deleteHidden(sourceId: string): Promise<void> {
+  await (await db()).delete('hidden', sourceId)
+}
+
+export async function clearHidden(): Promise<void> {
+  await (await db()).clear('hidden')
 }
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {

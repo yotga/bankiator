@@ -66,7 +66,20 @@ function byDate(movements: Movement[]): Movement[] {
   return [...movements].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.seq - b.seq))
 }
 
-function build(stored: StoredSource, dates: Record<number, IsoDate> = {}): Source {
+/** `seq` de los movimientos no visibles de un CSV. */
+function hiddenSeqsOf(movements: Movement[]): number[] {
+  return movements.filter((m) => m.hidden).map((m) => m.seq).sort((a, b) => a - b)
+}
+
+/** Marca un movimiento como visible (sin el campo) o no visible (`hidden: true`). */
+function withHidden(m: Movement, hidden: boolean): Movement {
+  if (hidden) return m.hidden ? m : { ...m, hidden: true }
+  if (!m.hidden) return m
+  const { hidden: _omit, ...rest } = m
+  return rest
+}
+
+function build(stored: StoredSource, dates: Record<number, IsoDate> = {}, hidden: ReadonlySet<number> = new Set()): Source {
   const { movements, invalid } = processSource(stored.raw, stored.config)
   return {
     id: stored.id,
@@ -79,7 +92,8 @@ function build(stored: StoredSource, dates: Record<number, IsoDate> = {}): Sourc
       movements.map((m) => {
         const movement: Movement = { ...m, id: `${stored.id}:${m.seq}`, sourceId: stored.id }
         const edited = dates[m.seq]
-        return edited === undefined ? movement : withDate(movement, edited)
+        const dated = edited === undefined ? movement : withDate(movement, edited)
+        return hidden.has(m.seq) ? withHidden(dated, true) : dated
       }),
     ),
     invalidCount: invalid.length,
@@ -155,9 +169,10 @@ export const useSourcesStore = defineStore('sources', () => {
     if (loaded.value || loading.value) return
     loading.value = true
     try {
-      const [stored, edits] = await Promise.all([idb.listSources(), idb.listDateEdits()])
+      const [stored, edits, hidden] = await Promise.all([idb.listSources(), idb.listDateEdits(), idb.listHidden()])
       const datesBySource = new Map(edits.map((r) => [r.sourceId, r.dates]))
-      const built = stored.map((s) => build(s, datesBySource.get(s.id)))
+      const hiddenBySource = new Map(hidden.map((r) => [r.sourceId, new Set(r.seqs)]))
+      const built = stored.map((s) => build(s, datesBySource.get(s.id), hiddenBySource.get(s.id)))
       await useCategoriesStore().syncSources(built)
       sources.value = built
       loaded.value = true
@@ -209,9 +224,27 @@ export const useSourcesStore = defineStore('sources', () => {
     sources.value = sources.value.map((s) => (s.id === source.id ? { ...s, movements } : s))
   }
 
+  /**
+   * Marca como visibles o no visibles los movimientos indicados (de uno o varios CSV).
+   * Solo cambia la visibilidad: fecha, importe, saldo, categoría y orden se conservan.
+   */
+  async function setHidden(movementIds: readonly string[], hidden: boolean): Promise<void> {
+    const ids = new Set(movementIds)
+    if (ids.size === 0) return
+    const changed = new Map<string, Movement[]>()
+    for (const s of sources.value) {
+      if (!s.movements.some((m) => ids.has(m.id) && !!m.hidden !== hidden)) continue
+      changed.set(s.id, s.movements.map((m) => (ids.has(m.id) ? withHidden(m, hidden) : m)))
+    }
+    if (changed.size === 0) return
+    await idb.saveHidden([...changed].map(([sourceId, movements]) => ({ sourceId, seqs: hiddenSeqsOf(movements) })))
+    sources.value = sources.value.map((s) => (changed.has(s.id) ? { ...s, movements: changed.get(s.id)! } : s))
+  }
+
   async function remove(id: string): Promise<void> {
     await idb.deleteSource(id)
     await idb.deleteDateEdits(id)
+    await idb.deleteHidden(id)
     await useCategoriesStore().forgetSource(id)
     sources.value = sources.value.filter((s) => s.id !== id)
   }
@@ -219,9 +252,10 @@ export const useSourcesStore = defineStore('sources', () => {
   async function clearAll(): Promise<void> {
     await idb.clearSources()
     await idb.clearDateEdits()
+    await idb.clearHidden()
     await useCategoriesStore().forgetAll()
     sources.value = []
   }
 
-  return { sources, loaded, loading, allMovements, sourceNames, summaries, hasData, isNameTaken, findByHash, load, add, rename, setMovementDate, remove, clearAll }
+  return { sources, loaded, loading, allMovements, sourceNames, summaries, hasData, isNameTaken, findByHash, load, add, rename, setMovementDate, setHidden, remove, clearAll }
 })

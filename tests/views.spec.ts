@@ -100,12 +100,12 @@ describe('8.5 MovementsView', () => {
     await flushPromises()
     return w
   }
-  const amounts = (w: ReturnType<typeof mount>) => w.findAll('[data-testid="movements-table"] tbody tr').map((tr) => tr.findAll('td')[2]?.text())
+  const amounts = (w: ReturnType<typeof mount>) => w.findAll('[data-testid="movements-table"] tbody tr').map((tr) => tr.findAll('td')[3]?.text())
 
   it('columnas y orden por defecto: fecha descendente respetando el orden del día', async () => {
     const w = await mountList()
     const first = w.findAll('[data-testid="movements-table"] tbody tr')[0].findAll('td').map((td) => td.text())
-    expect(first).toEqual(['03-01-2024', 'Mercadona', '-1.500,00 €', '-17,00 €', 'Mercadona', 'Cuenta'])
+    expect(first).toEqual(['', '03-01-2024', 'Mercadona', '-1.500,00 €', '-17,00 €', 'Mercadona', 'Cuenta'])
     expect(amounts(w)).toEqual(['-1.500,00 €', '3,00 €', '-20,00 €', '1.500,00 €'])
     expect(w.get('[data-testid="movements-total"]').text()).toContain('4 movimientos')
   })
@@ -189,7 +189,7 @@ async function mountTotals(csv = CSV_TOTALS) {
   await flushPromises()
   return w
 }
-const rowAmounts = (w: ReturnType<typeof mount>) => w.findAll('[data-testid="movements-table"] tbody tr').map((tr) => tr.findAll('td')[2]?.text())
+const rowAmounts = (w: ReturnType<typeof mount>) => w.findAll('[data-testid="movements-table"] tbody tr').map((tr) => tr.findAll('td')[3]?.text())
 const totalsOf = (w: ReturnType<typeof mount>) =>
   ['income', 'expense', 'balance'].map((k) => w.get(`[data-testid="total-${k}"] [data-testid="total-value"]`).text())
 async function chooseType(w: ReturnType<typeof mount>, type: 'all' | 'income' | 'expense') {
@@ -305,8 +305,8 @@ const CSV_EDIT = [
 ].join('\n')
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T | null
-const descriptions = (w: ReturnType<typeof mount>) => w.findAll('[data-testid="movements-table"] tbody tr').map((tr) => tr.findAll('td')[1]?.text())
-const dateOf = (w: ReturnType<typeof mount>, desc: string) => w.findAll('[data-testid="movements-table"] tbody tr').find((tr) => tr.findAll('td')[1]?.text() === desc)!
+const descriptions = (w: ReturnType<typeof mount>) => w.findAll('[data-testid="movements-table"] tbody tr').map((tr) => tr.findAll('td')[2]?.text())
+const dateOf = (w: ReturnType<typeof mount>, desc: string) => w.findAll('[data-testid="movements-table"] tbody tr').find((tr) => tr.findAll('td')[2]?.text() === desc)!
 
 async function openEditFor(w: ReturnType<typeof mount>, desc: string) {
   await dateOf(w, desc).get('[data-testid="edit-date"]').trigger('click')
@@ -337,7 +337,7 @@ describe('4.1 marca de fecha editada', () => {
     expect(marks).toHaveLength(1)
     expect(marks[0].attributes('aria-label')).toBe('Fecha editada. Fecha original: 02-03-2024')
     expect(dateOf(w, 'Nómina').find('[data-testid="date-edited"]').exists()).toBe(true)
-    expect(dateOf(w, 'Nómina').findAll('td')[0].text()).toBe('28-02-2024')
+    expect(dateOf(w, 'Nómina').findAll('td')[1].text()).toBe('28-02-2024')
   })
 })
 
@@ -366,7 +366,7 @@ describe('4.2 edición de la fecha desde el listado', () => {
     await flushPromises()
 
     expect(descriptions(w)).toEqual(['Seguro', 'MERCADONA compra'])
-    expect(dateOf(w, 'MERCADONA compra').findAll('td')[0].text()).toBe('27-02-2024')
+    expect(dateOf(w, 'MERCADONA compra').findAll('td')[1].text()).toBe('27-02-2024')
     expect((w.get('[data-testid="search"] input').element as HTMLInputElement).value).toBe('o')
     expect(w.get('[data-testid="type-expense"]').classes()).toContain('v-btn--active')
     expect(totalsOf(w)).toEqual(['0,00 €', '-65,90 €', '-65,90 €'])
@@ -419,7 +419,7 @@ describe('4.2 edición de la fecha desde el listado', () => {
     $('[data-testid="edit-date-restore"]')!.click()
     await vi.waitFor(() => expect(store.allMovements.find((m) => m.description === 'Nómina')!.date).toBe('2024-03-02'))
     await flushPromises()
-    expect(dateOf(w, 'Nómina').findAll('td')[0].text()).toBe('02-03-2024')
+    expect(dateOf(w, 'Nómina').findAll('td')[1].text()).toBe('02-03-2024')
     expect(w.findAll('[data-testid="date-edited"]')).toHaveLength(0)
   })
 })
@@ -475,5 +475,210 @@ describe('8.6 SourcesView', () => {
     await flushPromises()
     ;(document.querySelector('[data-testid="clear-confirm"]') as HTMLElement).click()
     await vi.waitFor(() => expect(store.hasData).toBe(false))
+  })
+})
+
+const CSV_VIS = [
+  'Fecha;Concepto;Importe;Saldo',
+  '01/03/2024;Nómina;1.200,00;1.200,00',
+  '02/03/2024;Seguro hogar;-45,90;1.154,10',
+  '03/03/2024;Traspaso a ahorro;-500,00;654,10',
+].join('\n')
+const rowOf = (w: ReturnType<typeof mount>, desc: string) => w.findAll('[data-testid="movements-table"] tbody tr').find((tr) => tr.findAll('td')[2]?.text() === desc)!
+async function toggleVisible(w: ReturnType<typeof mount>, desc: string) {
+  await rowOf(w, desc).get('[data-testid="visible-toggle"] input').trigger('click')
+  await vi.waitFor(() => expect(useSourcesStore().allMovements.find((m) => m.description === desc)).toBeDefined())
+  await flushPromises()
+}
+const hiddenOf = (desc: string) => !!useSourcesStore().allMovements.find((m) => m.description === desc)!.hidden
+async function chooseVisibility(w: ReturnType<typeof mount>, v: 'all' | 'visible' | 'hidden') {
+  await w.get(`[data-testid="visibility-${v}"]`).trigger('click')
+  await nextTick()
+}
+async function setAmount(w: ReturnType<typeof mount>, op: 'gt' | 'lt', text: string) {
+  await w.get(`[data-testid="amount-op-${op}"]`).trigger('click')
+  await w.get('[data-testid="amount-filter"] input').setValue(text)
+  await nextTick()
+}
+
+describe('3.1 columna Visible', () => {
+  it('ocultar y volver a mostrar desde la fila, sin perder búsqueda ni ordenación', async () => {
+    const w = await mountTotals(CSV_VIS)
+    await w.get('[data-testid="search"] input').setValue('a') // Nómina, Traspaso a ahorro, Seguro hogar
+    await nextTick()
+    const header = w.findAll('[data-testid="movements-table"] thead th').find((th) => th.text().includes('Importe'))!
+    await header.trigger('click')
+    await nextTick()
+    expect(rowAmounts(w)).toEqual(['-500,00 €', '-45,90 €', '1.200,00 €'])
+
+    await toggleVisible(w, 'Traspaso a ahorro')
+    await vi.waitFor(() => expect(hiddenOf('Traspaso a ahorro')).toBe(true))
+    await flushPromises()
+    expect(rowOf(w, 'Traspaso a ahorro').attributes('data-hidden')).toBe('true')
+    expect(rowOf(w, 'Traspaso a ahorro').classes()).toContain('row--hidden')
+    expect((rowOf(w, 'Traspaso a ahorro').get('[data-testid="visible-toggle"] input').element as HTMLInputElement).checked).toBe(false)
+    expect(rowOf(w, 'Nómina').attributes('data-hidden')).toBeUndefined()
+    expect(rowAmounts(w)).toEqual(['-500,00 €', '-45,90 €', '1.200,00 €'])
+    expect((w.get('[data-testid="search"] input').element as HTMLInputElement).value).toBe('a')
+
+    await toggleVisible(w, 'Traspaso a ahorro')
+    await vi.waitFor(() => expect(hiddenOf('Traspaso a ahorro')).toBe(false))
+  })
+
+  it('conserva la página actual', async () => {
+    await useSourcesStore().add(newSource('Grande', csvWith(120)))
+    const w = mount(MovementsView, mountOptions())
+    await flushPromises()
+    await w.get('[data-testid="movements-table"] .v-pagination__next button').trigger('click')
+    await nextTick()
+    const first = w.findAll('[data-testid="movements-table"] tbody tr')[0]
+    await first.get('[data-testid="visible-toggle"] input').trigger('click')
+    await vi.waitFor(() => expect(useSourcesStore().allMovements.some((m) => m.hidden)).toBe(true))
+    await flushPromises()
+    expect(w.get('[data-testid="movements-table"]').text()).toContain('51-100 de 120')
+  })
+
+  it('ordenar por Visible: ascendente pone primero los no visibles', async () => {
+    const w = await mountTotals(CSV_VIS)
+    const store = useSourcesStore()
+    await store.setHidden([store.allMovements.find((m) => m.description === 'Seguro hogar')!.id], true)
+    await flushPromises()
+    const header = w.findAll('[data-testid="movements-table"] thead th').find((th) => th.text().includes('Visible'))!
+    await header.trigger('click')
+    await nextTick()
+    expect(descriptions(w)[0]).toBe('Seguro hogar')
+  })
+})
+
+describe('3.2 totales sin los movimientos no visibles', () => {
+  it('la fila oculta se muestra pero no suma, y se actualiza al cambiar', async () => {
+    const w = await mountTotals(CSV_VIS)
+    expect(totalsOf(w)).toEqual(['1.200,00 €', '-545,90 €', '654,10 €'])
+    await toggleVisible(w, 'Traspaso a ahorro')
+    await vi.waitFor(() => expect(totalsOf(w)).toEqual(['1.200,00 €', '-45,90 €', '1.154,10 €']))
+    expect(rowAmounts(w)).toHaveLength(3)
+    await toggleVisible(w, 'Seguro hogar')
+    await vi.waitFor(() => expect(totalsOf(w)).toEqual(['1.200,00 €', '0,00 €', '1.200,00 €']))
+  })
+})
+
+describe('4.1 filtro por visibilidad', () => {
+  it('Todos por defecto; Ocultos; Visibles; ocultar con Visibles quita la fila', async () => {
+    const w = await mountTotals(CSV_VIS)
+    const store = useSourcesStore()
+    await store.setHidden([store.allMovements.find((m) => m.description === 'Traspaso a ahorro')!.id], true)
+    await flushPromises()
+    expect(w.get('[data-testid="visibility-all"]').classes()).toContain('v-btn--active')
+    expect(descriptions(w)).toHaveLength(3)
+    await chooseVisibility(w, 'hidden')
+    expect(descriptions(w)).toEqual(['Traspaso a ahorro'])
+    expect(totalsOf(w)).toEqual(['0,00 €', '0,00 €', '0,00 €'])
+    await chooseVisibility(w, 'visible')
+    expect(descriptions(w)).toEqual(['Seguro hogar', 'Nómina'])
+    await toggleVisible(w, 'Seguro hogar')
+    await vi.waitFor(() => expect(descriptions(w)).toEqual(['Nómina']))
+  })
+})
+
+describe('4.2 filtro por importe', () => {
+  const CSV_AMOUNTS = [
+    'Fecha;Concepto;Importe;Saldo',
+    '01/03/2024;Nómina;1.200,00;1.200,00',
+    '02/03/2024;Alquiler;-800,00;400,00',
+    '03/03/2024;Seguro;-45,90;354,10',
+    '04/03/2024;Bizum;500,00;854,10',
+    '05/03/2024;Reforma;-1.000,60;-146,50',
+  ].join('\n')
+
+  it('Mayor que y Menor que comparan estrictamente el valor absoluto', async () => {
+    const w = await mountTotals(CSV_AMOUNTS)
+    expect(w.get('[data-testid="amount-op-gt"]').classes()).toContain('v-btn--active')
+    await setAmount(w, 'gt', '500')
+    expect(rowAmounts(w)).toEqual(['-1.000,60 €', '-800,00 €', '1.200,00 €'])
+    await setAmount(w, 'lt', '500')
+    expect(rowAmounts(w)).toEqual(['-45,90 €'])
+    expect(totalsOf(w)).toEqual(['0,00 €', '-45,90 €', '-45,90 €'])
+  })
+  it('cantidad con decimales y miles', async () => {
+    const w = await mountTotals(CSV_AMOUNTS)
+    await setAmount(w, 'gt', '1.000,50')
+    expect(rowAmounts(w)).toEqual(['-1.000,60 €', '1.200,00 €'])
+  })
+  it('vacía no filtra; no válida muestra error y no filtra', async () => {
+    const w = await mountTotals(CSV_AMOUNTS)
+    await setAmount(w, 'gt', '')
+    expect(rowAmounts(w)).toHaveLength(5)
+    await setAmount(w, 'gt', 'abc')
+    expect(rowAmounts(w)).toHaveLength(5)
+    expect(w.get('[data-testid="amount-filter"]').text()).toContain('Cantidad no válida')
+  })
+  it('combinado con Gastos', async () => {
+    const w = await mountTotals(CSV_AMOUNTS)
+    await chooseType(w, 'expense')
+    await setAmount(w, 'gt', '500')
+    expect(rowAmounts(w)).toEqual(['-1.000,60 €', '-800,00 €'])
+  })
+  it('no afecta al dashboard', async () => {
+    const w = await mountTotals(CSV_AMOUNTS)
+    await setAmount(w, 'gt', '500')
+    w.unmount()
+    const d = mount(DashboardView, mountOptions())
+    await flushPromises()
+    expect(d.get('[data-testid="stat-income"] [data-testid="stat-value"]').attributes('aria-label')).toContain('1.700,00')
+  })
+})
+
+describe('5.1 cambio masivo de visibilidad', () => {
+  async function openBulk(w: ReturnType<typeof mount>, action: 'show' | 'hide') {
+    await w.get('[data-testid="bulk-visibility"]').trigger('click')
+    await flushPromises()
+    $(`[data-testid="bulk-${action}"]`)!.click()
+    await flushPromises()
+    expect($('[data-testid="bulk-dialog"]')).not.toBeNull()
+  }
+
+  it('oculta todas las filas filtradas de todas las páginas y ninguna otra', async () => {
+    const store = useSourcesStore()
+    await store.add(newSource('Grande', csvWith(120)))
+    await store.add(newSource('Otra', CSV_VIS))
+    const w = mount(MovementsView, mountOptions())
+    await flushPromises()
+    await w.get('[data-testid="search"] input').setValue('mov')
+    await nextTick()
+    expect(w.get('[data-testid="movements-total"]').text()).toContain('120 movimientos')
+
+    await openBulk(w, 'hide')
+    expect($('[data-testid="bulk-count"]')!.textContent).toBe('120')
+    $('[data-testid="bulk-confirm"]')!.click()
+    await vi.waitFor(() => expect(store.allMovements.filter((m) => m.hidden)).toHaveLength(120))
+    expect(store.allMovements.filter((m) => !m.hidden).map((m) => m.description).sort()).toEqual(['Nómina', 'Seguro hogar', 'Traspaso a ahorro'])
+  })
+
+  it('cancelar no cambia nada', async () => {
+    const w = await mountTotals(CSV_VIS)
+    await openBulk(w, 'hide')
+    expect($('[data-testid="bulk-count"]')!.textContent).toBe('3')
+    $('[data-testid="bulk-cancel"]')!.click()
+    await flushPromises()
+    expect(useSourcesStore().allMovements.some((m) => m.hidden)).toBe(false)
+  })
+
+  it('mostrar todos con el filtro Ocultos', async () => {
+    const w = await mountTotals(CSV_VIS)
+    const store = useSourcesStore()
+    await store.setHidden(store.allMovements.filter((m) => m.amount < 0).map((m) => m.id), true)
+    await flushPromises()
+    await chooseVisibility(w, 'hidden')
+    await openBulk(w, 'show')
+    expect($('[data-testid="bulk-count"]')!.textContent).toBe('2')
+    $('[data-testid="bulk-confirm"]')!.click()
+    await vi.waitFor(() => expect(store.allMovements.some((m) => m.hidden)).toBe(false))
+  })
+
+  it('sin filas la acción no está disponible', async () => {
+    const w = await mountTotals(CSV_VIS)
+    await w.get('[data-testid="search"] input').setValue('zzz')
+    await nextTick()
+    expect(w.get('[data-testid="bulk-visibility"]').attributes('disabled')).toBeDefined()
   })
 })
