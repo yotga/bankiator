@@ -23,8 +23,8 @@ defineExpose({ pick })
 
 <template>
   <div :class="compact ? 'd-inline-block' : ''">
-  <input ref="input" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" multiple hidden data-testid="file-input" @change="onChange" />
-  <v-btn v-if="compact" color="primary" prepend-icon="mdi-file-upload-outline" variant="flat" data-testid="import-button" @click="pick">Importar CSV</v-btn>
+  <input ref="input" type="file" accept=".csv,.txt,.tsv,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden data-testid="file-input" @change="onChange" />
+  <v-btn v-if="compact" color="primary" prepend-icon="mdi-file-upload-outline" variant="flat" data-testid="import-button" @click="pick">Importar archivo</v-btn>
   <v-sheet
     v-else
     class="dropzone d-flex flex-column align-center justify-center text-center pa-8"
@@ -42,7 +42,7 @@ defineExpose({ pick })
     @drop.prevent="onDrop"
   >
     <v-icon icon="mdi-cloud-upload-outline" size="48" color="primary" class="mb-3 dropzone__icon" />
-    <div class="text-h6">Arrastra aquí tus CSV o haz clic para seleccionarlos</div>
+    <div class="text-h6">Arrastra aquí tus archivos CSV o Excel (.xlsx) o haz clic para seleccionarlos</div>
     <div class="text-body-2 text-medium-emphasis mt-1">Puedes seleccionar varios a la vez. Los archivos se procesan solo en tu navegador.</div>
   </v-sheet>
   </div>

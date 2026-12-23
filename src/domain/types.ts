@@ -43,8 +43,17 @@ export interface ColumnMapping {
   balance: number | null
 }
 
+/** Tipo del archivo importado. */
+export type FileType = 'csv' | 'xlsx'
+
 export interface ImportConfig {
+  /** Ausente en las fuentes guardadas antes de admitir Excel: equivale a `csv`. */
+  fileType?: FileType
+  /** Solo `xlsx`: nombre de la hoja importada. */
+  sheet?: string
+  /** Solo `csv` (en `xlsx` se guarda un valor fijo que se ignora). */
   delimiter: string
+  /** Solo `csv` (en `xlsx` se guarda un valor fijo que se ignora). */
   encoding: Encoding
   hasHeader: boolean
   skipRows: number
@@ -55,7 +64,7 @@ export interface ImportConfig {
   dateFormat: DateFormat
 }
 
-/** CSV importado tal como se persiste. */
+/** Archivo importado (CSV o XLSX) tal como se persiste. */
 export interface StoredSource {
   id: string
   name: string

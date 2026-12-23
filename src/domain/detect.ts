@@ -41,10 +41,31 @@ export function detectLayout(text: string): LayoutGuess {
     const score = m.count * 1000 + m.value
     if (score > best.score) best = { delimiter, score, columns: m.value }
   }
-  let skipRows = 0
-  const first = nonEmpty.find(({ l }) => countColumns(l, best.delimiter) === best.columns)
-  if (first) skipRows = first.i
-  return { delimiter: best.delimiter, skipRows }
+  const counts = lines.map((l) => (l.trim() === '' ? 0 : countColumns(l, best.delimiter)))
+  return { delimiter: best.delimiter, skipRows: firstRowWithColumns(counts, best.columns, 'exact') }
+}
+
+/**
+ * Índice de la primera fila con el número de columnas indicado (`exact`) o
+ * con al menos ese número (`atLeast`). Las filas vacías tienen 0 columnas.
+ * Devuelve 0 si ninguna fila lo cumple.
+ */
+function firstRowWithColumns(counts: number[], columns: number, match: 'exact' | 'atLeast'): number {
+  const i = counts.findIndex((c) => c > 0 && (match === 'exact' ? c === columns : c >= columns))
+  return Math.max(0, i)
+}
+
+/**
+ * Filas a ignorar en una hoja de cálculo (preámbulo del banco): las filas previas a
+ * la primera que tiene al menos el número de celdas no vacías más frecuente (> 1)
+ * entre las primeras filas. Se usa `al menos` porque la cabecera suele estar
+ * completa aunque algunas filas de datos tengan celdas vacías.
+ */
+export function detectSheetSkipRows(rows: string[][]): number {
+  const counts = rows.slice(0, SAMPLE_LINES).map((r) => r.filter((c) => c.trim() !== '').length)
+  const m = mode(counts.filter((c) => c > 0))
+  if (m.value < 2) return 0
+  return firstRowWithColumns(counts, m.value, 'atLeast')
 }
 
 function rowHasDate(cells: string[]): boolean {

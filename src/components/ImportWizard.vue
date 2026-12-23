@@ -4,7 +4,7 @@ import { useSourcesStore } from '@/stores/sources'
 import type { PendingFile } from '@/stores/importQueue'
 import { DATE_FORMATS, type ImportConfig } from '@/domain/types'
 import { columnLabels, decode, type ParsedTable } from '@/domain/csv-parse'
-import { suggestConfig, suggestFormats } from '@/domain/import'
+import { sheetTable, suggestConfig, suggestFormats, suggestSheetConfig } from '@/domain/import'
 import { suggestMapping } from '@/domain/detect'
 import { mappingErrors, normalize } from '@/domain/normalize'
 import { parseTable } from '@/domain/csv-parse'
@@ -20,7 +20,9 @@ const step = ref(1)
 const saving = ref(false)
 const saveError = ref<string | null>(null)
 const name = ref(props.file.fileName.replace(/\.[^.]+$/, ''))
-const config = reactive<ImportConfig>(suggestConfig(props.file.raw))
+const workbook = props.file.kind === 'xlsx' ? props.file.workbook : undefined
+const isXlsx = !!workbook
+const config = reactive<ImportConfig>(suggestConfig(props.file.raw, workbook))
 
 const duplicateOf = computed(() => sources.findByHash(props.file.hash)?.name ?? null)
 const duplicateAccepted = ref(false)
@@ -45,10 +47,27 @@ const ENCODING_OPTIONS = [
   { title: 'ISO-8859-1 / Windows-1252', value: 'windows-1252' },
 ]
 
-const text = computed(() => decode(props.file.raw, config.encoding))
-const table = computed<ParsedTable>(() =>
-  parseTable(text.value, { delimiter: config.delimiter, skipRows: Math.max(0, Number(config.skipRows) || 0), hasHeader: config.hasHeader }),
+// Hojas del libro (solo .xlsx)
+const sheetItems = (workbook?.sheets ?? []).map((s) => s.name)
+// Al cambiar de hoja se vuelven a proponer filas a ignorar, cabecera, mapeo y formatos.
+watch(
+  () => config.sheet,
+  (sheet) => {
+    if (!workbook || sheet === undefined) return
+    const { skipRows, hasHeader, columns, decimalSep, thousandsSep, dateFormat } = suggestSheetConfig(workbook, sheet)
+    Object.assign(config, { skipRows, hasHeader, columns, decimalSep, thousandsSep, dateFormat })
+  },
 )
+
+const text = computed(() => decode(props.file.raw, config.encoding))
+const table = computed<ParsedTable>(() => {
+  const skipRows = Math.max(0, Number(config.skipRows) || 0)
+  if (workbook) {
+    const sheet = workbook.sheets.find((s) => s.name === config.sheet)
+    return sheet ? sheetTable(sheet, { skipRows, hasHeader: config.hasHeader }) : { header: null, rows: [] }
+  }
+  return parseTable(text.value, { delimiter: config.delimiter, skipRows, hasHeader: config.hasHeader })
+})
 const labels = computed(() => columnLabels(table.value))
 
 // Si cambian las columnas (por delimitador, cabecera o filas ignoradas) se vuelve a proponer el mapeo.
@@ -62,7 +81,7 @@ watch(
 
 const nameError = computed(() => {
   if (!name.value.trim()) return 'El nombre es obligatorio'
-  if (sources.isNameTaken(name.value)) return 'Ya existe un CSV importado con ese nombre'
+  if (sources.isNameTaken(name.value)) return 'Ya existe un archivo importado con ese nombre'
   return null
 })
 
@@ -155,7 +174,14 @@ async function confirm() {
   saving.value = true
   saveError.value = null
   try {
-    await sources.add({ name: name.value, fileName: props.file.fileName, raw: props.file.raw, hash: props.file.hash, config: { ...config, skipRows: Number(config.skipRows) || 0 } })
+    await sources.add({
+      name: name.value,
+      fileName: props.file.fileName,
+      raw: props.file.raw,
+      hash: props.file.hash,
+      config: { ...config, skipRows: Number(config.skipRows) || 0 },
+      workbook,
+    })
     emit('close', true)
   } catch (e) {
     saveError.value = e instanceof Error ? e.message : String(e)
@@ -177,7 +203,7 @@ function nextStep() {
       <template #prepend>
         <v-avatar color="primary" variant="tonal" rounded="lg"><v-icon icon="mdi-file-import-outline" /></v-avatar>
       </template>
-      <v-card-title>Importar CSV</v-card-title>
+      <v-card-title>Importar archivo</v-card-title>
       <v-card-subtitle>{{ file.fileName }}</v-card-subtitle>
       <template #append>
         <v-btn icon="mdi-close" variant="text" aria-label="Cancelar importación" data-testid="wizard-close" @click="emit('close', false)" />
@@ -196,7 +222,7 @@ function nextStep() {
         <!-- Paso 1 -->
         <v-stepper-window-item :value="1">
           <v-alert v-if="duplicateOf" type="warning" variant="tonal" class="mb-4" data-testid="duplicate-warning">
-            Este archivo tiene el mismo contenido que el CSV importado <strong>«{{ duplicateOf }}»</strong>. Si continúas, sus movimientos aparecerán duplicados.
+            Este archivo tiene el mismo contenido que el archivo importado <strong>«{{ duplicateOf }}»</strong>. Si continúas, sus movimientos aparecerán duplicados.
             <div class="mt-3 d-flex ga-2 flex-wrap">
               <v-btn size="small" color="warning" :variant="duplicateAccepted ? 'flat' : 'outlined'" data-testid="duplicate-continue" @click="duplicateAccepted = true">
                 <v-icon v-if="duplicateAccepted" start icon="mdi-check" />Continuar de todos modos
@@ -206,17 +232,24 @@ function nextStep() {
           </v-alert>
           <v-row dense>
             <v-col cols="12" md="6">
-              <v-text-field v-model="name" label="Nombre del CSV" prepend-inner-icon="mdi-tag-outline" :error-messages="nameError ?? undefined" autofocus data-testid="source-name" />
+              <v-text-field v-model="name" label="Nombre del archivo" prepend-inner-icon="mdi-tag-outline" :error-messages="nameError ?? undefined" autofocus data-testid="source-name" />
             </v-col>
-            <v-col cols="12" md="6">
-              <v-select v-model="config.encoding" :items="ENCODING_OPTIONS" label="Codificación" />
-            </v-col>
-            <v-col cols="12" :md="delimiterChoice === 'other' ? 4 : 6">
-              <v-select v-model="delimiterChoice" :items="DELIMITER_OPTIONS" label="Delimitador" data-testid="delimiter" />
-            </v-col>
-            <v-col v-if="delimiterChoice === 'other'" cols="12" md="2">
-              <v-text-field v-model="customDelimiter" label="Carácter" maxlength="1" />
-            </v-col>
+            <template v-if="isXlsx">
+              <v-col cols="12" md="6">
+                <v-select v-model="config.sheet" :items="sheetItems" label="Hoja" prepend-inner-icon="mdi-table" data-testid="sheet" />
+              </v-col>
+            </template>
+            <template v-else>
+              <v-col cols="12" md="6">
+                <v-select v-model="config.encoding" :items="ENCODING_OPTIONS" label="Codificación" data-testid="encoding" />
+              </v-col>
+              <v-col cols="12" :md="delimiterChoice === 'other' ? 4 : 6">
+                <v-select v-model="delimiterChoice" :items="DELIMITER_OPTIONS" label="Delimitador" data-testid="delimiter" />
+              </v-col>
+              <v-col v-if="delimiterChoice === 'other'" cols="12" md="2">
+                <v-text-field v-model="customDelimiter" label="Carácter" maxlength="1" />
+              </v-col>
+            </template>
             <v-col cols="6" md="3">
               <v-text-field v-model.number="config.skipRows" type="number" min="0" label="Filas a ignorar" data-testid="skip-rows" />
             </v-col>
@@ -246,7 +279,7 @@ function nextStep() {
 
         <!-- Paso 2 -->
         <v-stepper-window-item :value="2">
-          <p class="text-body-2 text-medium-emphasis mb-4">Indica qué columna del CSV corresponde a cada campo.</p>
+          <p class="text-body-2 text-medium-emphasis mb-4">Indica qué columna del archivo corresponde a cada campo.</p>
           <v-row dense>
             <v-col v-for="field in MAPPING_FIELDS" :key="field.key" cols="12" md="6">
               <v-select
@@ -269,7 +302,7 @@ function nextStep() {
 
         <!-- Paso 3 -->
         <v-stepper-window-item :value="3">
-          <p class="text-body-2 text-medium-emphasis mb-4">Indica cómo están escritos los números y las fechas en el CSV.</p>
+          <p class="text-body-2 text-medium-emphasis mb-4">Indica cómo están escritos los números y las fechas en el archivo.</p>
           <v-row dense>
             <v-col cols="12" sm="6"><v-select v-model="config.decimalSep" :items="DECIMAL_OPTIONS" label="Separador decimal" data-testid="decimal-sep" /></v-col>
             <v-col cols="12" sm="6"><v-select v-model="config.thousandsSep" :items="THOUSANDS_OPTIONS" label="Separador de miles" :error-messages="formatSameSeparators ?? undefined" data-testid="thousands-sep" /></v-col>

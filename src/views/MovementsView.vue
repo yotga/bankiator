@@ -109,7 +109,7 @@ const headers = [
   { title: 'Importe', key: 'amount', align: 'end' as const, width: 150 },
   { title: 'Saldo', key: 'balance', align: 'end' as const, width: 150 },
   { title: 'Categoría', key: 'categoryName', width: 170, sort: (a: string, b: string) => a.localeCompare(b, 'es', { sensitivity: 'base' }) },
-  { title: 'CSV', key: 'sourceName', width: 180, sort: (a: string, b: string) => a.localeCompare(b, 'es', { sensitivity: 'base' }) },
+  { title: 'Archivo', key: 'sourceName', width: 180, sort: (a: string, b: string) => a.localeCompare(b, 'es', { sensitivity: 'base' }) },
 ]
 
 const sortBy = ref<{ key: string; order: 'asc' | 'desc' }[]>([{ key: 'date', order: 'desc' }])
@@ -208,7 +208,7 @@ const pageText = computed(() => {
       v-if="!sources.hasData"
       icon="mdi-table-large-plus"
       title="Aún no hay movimientos"
-      text="Importa tus CSV de movimientos bancarios para verlos aquí en forma de listado."
+      text="Importa tus archivos de movimientos bancarios (CSV o Excel) para verlos aquí en forma de listado."
     >
       <ImportDropzone compact />
     </EmptyState>
@@ -426,7 +426,7 @@ const pageText = computed(() => {
           <v-card-text>
             <DateField v-model="draftDate" label="Fecha" data-testid="edit-date-field" @update:valid="draftValid = $event" @keydown.enter="canSave && saveDate(draftDate)" />
             <div v-if="editing.originalDate" class="text-caption text-medium-emphasis mt-3" data-testid="edit-date-original">
-              Fecha original del CSV: <span class="num">{{ formatDate(editing.originalDate) }}</span>
+              Fecha original del archivo: <span class="num">{{ formatDate(editing.originalDate) }}</span>
             </div>
             <v-alert v-if="editError" type="error" variant="tonal" density="compact" class="mt-3">{{ editError }}</v-alert>
           </v-card-text>

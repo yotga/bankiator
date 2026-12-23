@@ -31,14 +31,14 @@ function toggleAll() {
         <v-select
           v-model="selectedSourceIds"
           :items="items"
-          label="CSVs incluidos"
+          label="Archivos incluidos"
           prepend-inner-icon="mdi-file-table-outline"
           multiple
           chips
           closable-chips
           hide-details
           data-testid="source-select"
-          :placeholder="items.length && !selectedSourceIds.length ? 'Ningún CSV seleccionado' : undefined"
+          :placeholder="items.length && !selectedSourceIds.length ? 'Ningún archivo seleccionado' : undefined"
           persistent-placeholder
         >
           <template #prepend-item>

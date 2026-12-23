@@ -1,17 +1,17 @@
 # Movimientos bancarios
 
-Aplicación web para analizar movimientos bancarios a partir de archivos CSV de cualquier banco. Funciona **por completo en el navegador**: los archivos se leen, procesan y guardan localmente y **nunca se envían a ningún servidor**. Una vez cargada, funciona sin conexión a internet.
+Aplicación web para analizar movimientos bancarios a partir de archivos CSV o Excel (`.xlsx`) de cualquier banco. Funciona **por completo en el navegador**: los archivos se leen, procesan y guardan localmente y **nunca se envían a ningún servidor**. Una vez cargada, funciona sin conexión a internet.
 
 ## Funcionalidades
 
-- **Importación con asistente** (uno o varios CSV a la vez, uno tras otro):
-  1. Nombre del CSV, codificación, delimitador, fila de cabecera y filas iniciales a ignorar (todo se detecta automáticamente y se puede corregir).
+- **Importación con asistente** (uno o varios archivos CSV o Excel `.xlsx` a la vez, uno tras otro):
+  1. Nombre del archivo; codificación y delimitador (CSV) u hoja del libro (Excel); fila de cabecera y filas iniciales a ignorar (todo se detecta automáticamente y se puede corregir). En Excel, las celdas de fecha y numéricas se leen por su valor, no por cómo se muestran. Los `.xls` antiguos no se admiten.
   2. Mapeo de columnas: fecha, descripción e importe (obligatorios) y saldo (opcional; si no se indica, se calcula partiendo de 0 en el movimiento más antiguo y sumando los importes en orden cronológico).
-  3. Formato de números (separador decimal y de miles, invertir signo) y de fechas del CSV.
+  3. Formato de números (separador decimal y de miles, invertir signo) y de fechas del archivo.
   4. Revisión de los movimientos ya normalizados y de las filas no válidas antes de importar.
 - **Dashboard**: saldo total, ingresos totales, gastos totales y gráficos mensuales de ingresos, gastos (como barras hacia abajo), diferencia y saldo.
 - **Listado** de movimientos con columnas ordenables, paginación y búsqueda por descripción.
-- **Filtros** compartidos entre dashboard y listado: rango de fechas y selección de CSVs.
+- **Filtros** compartidos entre dashboard y listado: rango de fechas y selección de archivos.
 - Importes en formato `1.234,56 €` y fechas en formato `dd-mm-aaaa`.
 - Tema claro/oscuro, diseño adaptado a móvil y transiciones (se desactivan si el sistema pide reducir el movimiento).
 
@@ -85,19 +85,19 @@ E2E_BASE_URL=http://localhost:3000/ npm run test:e2e
 ## Privacidad
 
 - No hay backend: ningún dato sale del navegador.
-- Los CSV importados se guardan en IndexedDB del propio navegador. Si se borran los datos del sitio o se usa otro equipo/navegador, hay que volver a importarlos. Desde la pantalla **CSVs** se pueden eliminar uno a uno o todos.
+- Los archivos importados se guardan en IndexedDB del propio navegador. Si se borran los datos del sitio o se usa otro equipo/navegador, hay que volver a importarlos. Desde la pantalla **Archivos** se pueden eliminar uno a uno o todos.
 - Todos los recursos (código, fuentes, iconos) se empaquetan con la app; no se usan CDNs, fuentes remotas ni analítica. Una política CSP (`connect-src 'self'`) bloquea cualquier petición a otros orígenes.
 
 ## Estructura
 
 ```
 src/
-  domain/      parseo CSV, normalización, autodetección y cálculos (funciones puras)
+  domain/      parseo CSV y lectura de Excel, normalización, autodetección y cálculos (funciones puras)
   utils/       formato de números y fechas
-  stores/      estado (Pinia): CSVs, filtros, cola de importación, UI
+  stores/      estado (Pinia): archivos importados, filtros, cola de importación, UI
   db/          persistencia en IndexedDB
   components/  asistente, filtros, gráficos, tarjetas…
-  views/       Dashboard, Listado y CSVs
+  views/       Dashboard, Listado, Categorías y Archivos
 docker/        configuración de nginx y prueba de humo de la imagen Docker
 tests/         tests de Vitest
 e2e/           tests end-to-end (Playwright)

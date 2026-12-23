@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import type { ImportConfig, IsoDate, Movement, StoredSource } from '@/domain/types'
 import { processSource } from '@/domain/import'
+import { readWorkbook, type Workbook } from '@/domain/xlsx'
 import * as idb from '@/db/idb'
 import { useCategoriesStore } from './categories'
 
@@ -34,6 +35,8 @@ export interface NewSource {
   raw: ArrayBuffer
   hash: string
   config: ImportConfig
+  /** Solo `xlsx`: libro ya leído (si falta se lee de `raw`). */
+  workbook?: Workbook
 }
 
 function newId(): string {
@@ -79,8 +82,21 @@ function withHidden(m: Movement, hidden: boolean): Movement {
   return rest
 }
 
-function build(stored: StoredSource, dates: Record<number, IsoDate> = {}, hidden: ReadonlySet<number> = new Set()): Source {
-  const { movements, invalid } = processSource(stored.raw, stored.config)
+/**
+ * Libro de una fuente `xlsx` leído de sus bytes; `undefined` si es CSV o si no se
+ * puede leer (la fuente se carga entonces sin movimientos en lugar de romper la carga).
+ */
+async function workbookOf(stored: Pick<StoredSource, 'raw' | 'config'>): Promise<Workbook | undefined> {
+  if (stored.config.fileType !== 'xlsx') return undefined
+  try {
+    return await readWorkbook(stored.raw)
+  } catch {
+    return undefined
+  }
+}
+
+function build(stored: StoredSource, workbook?: Workbook, dates: Record<number, IsoDate> = {}, hidden: ReadonlySet<number> = new Set()): Source {
+  const { movements, invalid } = processSource(stored.raw, stored.config, workbook)
   return {
     id: stored.id,
     name: stored.name,
@@ -172,7 +188,8 @@ export const useSourcesStore = defineStore('sources', () => {
       const [stored, edits, hidden] = await Promise.all([idb.listSources(), idb.listDateEdits(), idb.listHidden()])
       const datesBySource = new Map(edits.map((r) => [r.sourceId, r.dates]))
       const hiddenBySource = new Map(hidden.map((r) => [r.sourceId, new Set(r.seqs)]))
-      const built = stored.map((s) => build(s, datesBySource.get(s.id), hiddenBySource.get(s.id)))
+      const workbooks = await Promise.all(stored.map(workbookOf))
+      const built = stored.map((s, i) => build(s, workbooks[i], datesBySource.get(s.id), hiddenBySource.get(s.id)))
       await useCategoriesStore().syncSources(built)
       sources.value = built
       loaded.value = true
@@ -184,7 +201,7 @@ export const useSourcesStore = defineStore('sources', () => {
   async function add(input: NewSource): Promise<Source> {
     const name = input.name.trim()
     if (!name) throw new Error('El nombre es obligatorio')
-    if (isNameTaken(name)) throw new Error(`Ya existe un CSV llamado "${name}"`)
+    if (isNameTaken(name)) throw new Error(`Ya existe un archivo llamado "${name}"`)
     const stored: StoredSource = {
       id: newId(),
       name,
@@ -194,7 +211,7 @@ export const useSourcesStore = defineStore('sources', () => {
       config: JSON.parse(JSON.stringify(input.config)),
       importedAt: nextTimestamp(),
     }
-    const source = build(stored)
+    const source = build(stored, input.workbook ?? (await workbookOf(stored)))
     await idb.saveSource(stored)
     // Se categoriza con la configuración actual antes de mostrarse
     await useCategoriesStore().assignSource(source)
@@ -207,7 +224,7 @@ export const useSourcesStore = defineStore('sources', () => {
   async function rename(id: string, name: string): Promise<void> {
     const trimmed = name.trim()
     if (!trimmed) throw new Error('El nombre es obligatorio')
-    if (isNameTaken(trimmed, id)) throw new Error(`Ya existe un CSV llamado "${trimmed}"`)
+    if (isNameTaken(trimmed, id)) throw new Error(`Ya existe un archivo llamado "${trimmed}"`)
     await idb.renameSource(id, trimmed)
     sources.value = sources.value.map((s) => (s.id === id ? { ...s, name: trimmed } : s))
   }

@@ -16,11 +16,16 @@ async function go(page: Page, route: 'dashboard' | 'movements' | 'categories' | 
   await expect(page.locator('.page-leave-active')).toHaveCount(0)
 }
 
-/** Importa los CSV indicados aceptando las propuestas del asistente. */
-async function importFiles(page: Page, files: string[]) {
-  await page.goto('./#/sources')
-  await expect(page.getByTestId('dropzone')).toBeVisible()
-  await page.setInputFiles('[data-testid="file-input"]', files)
+/**
+ * Importa los archivos indicados aceptando las propuestas del asistente.
+ * Con `reuseOpenWizard` se continúa con un asistente ya abierto para esos archivos.
+ */
+async function importFiles(page: Page, files: string[], { reuseOpenWizard = false } = {}) {
+  if (!reuseOpenWizard) {
+    await page.goto('./#/sources')
+    await expect(page.getByTestId('dropzone')).toBeVisible()
+    await page.setInputFiles('[data-testid="file-input"]', files)
+  }
   const wizard = page.getByTestId('import-wizard')
   for (const [i, file] of files.entries()) {
     await expect(wizard.locator('.v-card-subtitle').first()).toHaveText(path.basename(file))
@@ -67,6 +72,36 @@ test('primer uso, importación secuencial de 3 CSV y contadores del dashboard', 
   }
 
   // Importación sin tráfico de red y sin errores (incluida la CSP)
+  expect(external).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('importación de un Excel .xlsx: hoja y preámbulo propuestos y contadores del dashboard', async ({ page, context, baseURL }) => {
+  const external = trackExternalRequests(context, baseURL)
+  const errors: string[] = []
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  const xlsx = path.join(ROOT, 'samples', 'extracto_excel.xlsx')
+
+  await page.goto('./#/sources')
+  await page.setInputFiles('[data-testid="file-input"]', [xlsx])
+  const wizard = page.getByTestId('import-wizard')
+  await expect(wizard.locator('.v-card-title').first()).toHaveText('Importar archivo')
+  // Se propone la hoja con datos (la primera está vacía) y se salta el preámbulo del banco
+  await expect(page.getByTestId('sheet')).toContainText('Movimientos')
+  await expect(page.getByTestId('delimiter')).toHaveCount(0)
+  await expect(page.getByTestId('raw-preview')).toContainText('Nómina enero')
+  await expect(page.getByTestId('raw-preview')).not.toContainText('Banco de ejemplo')
+
+  await importFiles(page, [xlsx], { reuseOpenWizard: true })
+  await go(page, 'sources')
+  await expect(page.getByTestId('nav-sources')).toHaveText(/Archivos/)
+  await expect(page.getByTestId('source-card')).toContainText('extracto_excel')
+
+  await go(page, 'dashboard')
+  // Saldo, ingresos y gastos calculados a mano a partir de samples/extracto_excel.xlsx
+  await expect(page.getByTestId('stat-value')).toHaveText(['5.102,45 €', '5.150,00 €', '1.047,55 €'])
+
+  // La librería de Excel se carga desde la propia app, sin peticiones a terceros ni errores de CSP
   expect(external).toEqual([])
   expect(errors).toEqual([])
 })

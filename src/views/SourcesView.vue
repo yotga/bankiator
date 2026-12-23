@@ -13,7 +13,7 @@ const renameError = ref<string | null>(null)
 const renameValidation = computed(() => {
   if (!renaming.value) return null
   if (!newName.value.trim()) return 'El nombre es obligatorio'
-  if (sources.isNameTaken(newName.value, renaming.value.id)) return 'Ya existe un CSV con ese nombre'
+  if (sources.isNameTaken(newName.value, renaming.value.id)) return 'Ya existe un archivo con ese nombre'
   return null
 })
 function startRename(s: SourceSummary) {
@@ -54,12 +54,12 @@ const totalMovements = computed(() => sources.summaries.reduce((s, x) => s + x.c
     <ImportDropzone class="stagger mb-6" />
 
     <v-alert type="info" variant="tonal" icon="mdi-shield-lock-outline" class="mb-6 stagger" style="--i: 1" density="comfortable">
-      Los CSV se guardan únicamente en este navegador (no se envían a ningún servidor). Si borras los datos del navegador o usas otro equipo, tendrás que importarlos de nuevo.
+      Los archivos se guardan únicamente en este navegador (no se envían a ningún servidor). Si borras los datos del navegador o usas otro equipo, tendrás que importarlos de nuevo.
     </v-alert>
 
     <div class="d-flex align-center mb-3">
       <div>
-        <div class="text-subtitle-1 font-weight-bold">CSVs importados</div>
+        <div class="text-subtitle-1 font-weight-bold">Archivos importados</div>
         <div class="text-caption text-medium-emphasis">{{ sources.summaries.length }} archivos · {{ formatCount(totalMovements) }} movimientos</div>
       </div>
       <v-spacer />
@@ -67,7 +67,7 @@ const totalMovements = computed(() => sources.summaries.reduce((s, x) => s + x.c
     </div>
 
     <v-card v-if="!sources.hasData" class="mb-surface pa-8 text-center text-medium-emphasis" data-testid="no-sources">
-      Todavía no has importado ningún CSV.
+      Todavía no has importado ningún archivo.
     </v-card>
 
     <v-row v-else>
@@ -97,7 +97,7 @@ const totalMovements = computed(() => sources.summaries.reduce((s, x) => s + x.c
 
     <!-- Renombrar -->
     <v-dialog :model-value="!!renaming" max-width="440" @update:model-value="!$event && (renaming = null)">
-      <v-card v-if="renaming" title="Renombrar CSV" class="pa-2">
+      <v-card v-if="renaming" title="Renombrar archivo" class="pa-2">
         <v-card-text>
           <v-text-field v-model="newName" label="Nombre" autofocus :error-messages="renameValidation ?? renameError ?? undefined" data-testid="rename-input" @keydown.enter="confirmRename" />
         </v-card-text>
@@ -126,7 +126,7 @@ const totalMovements = computed(() => sources.summaries.reduce((s, x) => s + x.c
     <v-dialog v-model="clearing" max-width="460">
       <v-card class="pa-2" data-testid="clear-dialog">
         <v-card-title>¿Borrar todos los datos?</v-card-title>
-        <v-card-text>Se eliminarán todos los CSV importados y sus movimientos de este navegador.</v-card-text>
+        <v-card-text>Se eliminarán todos los archivos importados y sus movimientos de este navegador.</v-card-text>
         <v-card-actions>
           <v-spacer />
           <v-btn variant="text" @click="clearing = false">Cancelar</v-btn>

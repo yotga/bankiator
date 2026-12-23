@@ -10,6 +10,11 @@ export interface ParsedRow {
 export interface ParsedTable {
   header: string[] | null
   rows: ParsedRow[]
+  /**
+   * Solo hojas de Excel: por columna, si todas sus celdas no vacías de las filas de
+   * datos eran numéricas en el libro (y hay al menos una).
+   */
+  numericColumns?: boolean[]
 }
 
 export interface ParseOptions {

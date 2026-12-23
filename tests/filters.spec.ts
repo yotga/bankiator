@@ -102,4 +102,13 @@ describe('5.2 FiltersBar', () => {
     expect(wrapper.text()).toContain('Cuenta')
     expect(wrapper.text()).toContain('Tarjeta crédito')
   })
+  it('el selector se titula "Archivos incluidos" e indica cuando no hay ninguno seleccionado', async () => {
+    const { filters } = await setup()
+    const wrapper = mount(FiltersBar, mountOptions())
+    await flushPromises()
+    expect(wrapper.text()).toContain('Archivos incluidos')
+    filters.selectedSourceIds = []
+    await flushPromises()
+    expect(wrapper.find('input[placeholder="Ningún archivo seleccionado"]').exists()).toBe(true)
+  })
 })

@@ -18,7 +18,7 @@ const NAV = [
   { to: '/dashboard', title: 'Dashboard', icon: 'mdi-view-dashboard-outline', activeIcon: 'mdi-view-dashboard' },
   { to: '/movements', title: 'Listado', icon: 'mdi-format-list-bulleted', activeIcon: 'mdi-format-list-bulleted-square' },
   { to: '/categories', title: 'Categorías', icon: 'mdi-tag-multiple-outline', activeIcon: 'mdi-tag-multiple' },
-  { to: '/sources', title: 'CSVs', icon: 'mdi-file-table-box-multiple-outline', activeIcon: 'mdi-file-table-box-multiple' },
+  { to: '/sources', title: 'Archivos', icon: 'mdi-file-table-box-multiple-outline', activeIcon: 'mdi-file-table-box-multiple' },
 ]
 
 watch(

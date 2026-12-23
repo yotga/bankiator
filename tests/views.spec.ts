@@ -6,6 +6,7 @@ import MovementsView from '@/views/MovementsView.vue'
 import SourcesView from '@/views/SourcesView.vue'
 import DashboardView from '@/views/DashboardView.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import ImportDropzone from '@/components/ImportDropzone.vue'
 import MonthlyChart from '@/components/MonthlyChart.vue'
 import { useSourcesStore } from '@/stores/sources'
 import { useFiltersStore } from '@/stores/filters'
@@ -71,6 +72,18 @@ describe('8.3 EmptyState', () => {
     const d = mount(DashboardView, mountOptions())
     await flushPromises()
     expect(d.find('[data-testid="empty-state"]').text()).toContain('No hay movimientos para los filtros actuales')
+  })
+})
+
+describe('ImportDropzone', () => {
+  it('el selector de archivos admite CSV y Excel .xlsx', () => {
+    const w = mount(ImportDropzone, mountOptions())
+    const accept = w.get('[data-testid="file-input"]').attributes('accept')!.split(',')
+    expect(accept).toEqual(expect.arrayContaining(['.csv', '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']))
+  })
+  it('los textos hablan de archivos, no de CSV', () => {
+    expect(mount(ImportDropzone, mountOptions({ props: { compact: true } })).get('[data-testid="import-button"]').text()).toBe('Importar archivo')
+    expect(mount(ImportDropzone, mountOptions()).get('[data-testid="dropzone"]').text()).toContain('Arrastra aquí tus archivos CSV o Excel (.xlsx)')
   })
 })
 
@@ -459,7 +472,7 @@ describe('8.6 SourcesView', () => {
     input.value = 'b'
     input.dispatchEvent(new Event('input'))
     await flushPromises()
-    expect(document.body.textContent).toContain('Ya existe un CSV con ese nombre')
+    expect(document.body.textContent).toContain('Ya existe un archivo con ese nombre')
     input.value = 'Cuenta nueva'
     input.dispatchEvent(new Event('input'))
     await flushPromises()

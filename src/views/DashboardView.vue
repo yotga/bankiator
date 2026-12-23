@@ -24,7 +24,7 @@ const period = computed(() => {
   if (m.length === 0) return ''
   return m.length === 1 ? formatMonth(m[0]) : `${formatMonth(m[0])} – ${formatMonth(m[m.length - 1])}`
 })
-const balanceSubtitle = computed(() => (filters.effectiveTo ? `A ${formatDate(filters.effectiveTo)}` : 'Último saldo de cada CSV'))
+const balanceSubtitle = computed(() => (filters.effectiveTo ? `A ${formatDate(filters.effectiveTo)}` : 'Último saldo de cada archivo'))
 const values = (key: 'income' | 'net' | 'balance') => d.series.value.map((p) => p[key])
 /** Los gastos se representan como salidas (valores negativos): las barras van hacia abajo. */
 const expenseValues = computed(() => d.series.value.map((p) => (p.expense === 0 ? 0 : -p.expense)))
@@ -36,12 +36,12 @@ const expenseValues = computed(() => d.series.value.map((p) => (p.expense === 0 
       v-if="!sources.hasData"
       icon="mdi-chart-box-plus-outline"
       title="Bienvenido a tus movimientos bancarios"
-      text="Importa uno o varios CSV de tus bancos (o arrástralos sobre este panel) para ver tu saldo, ingresos y gastos. Todo se procesa en tu navegador: ningún dato sale de tu PC."
+      text="Importa uno o varios archivos CSV o Excel de tus bancos (o arrástralos sobre este panel) para ver tu saldo, ingresos y gastos. Todo se procesa en tu navegador: ningún dato sale de tu PC."
       droppable
       @files="importQueue.enqueue"
     >
       <ImportDropzone compact />
-      <v-btn variant="tonal" color="primary" to="/sources" prepend-icon="mdi-file-table-box-multiple-outline">Gestionar CSVs</v-btn>
+      <v-btn variant="tonal" color="primary" to="/sources" prepend-icon="mdi-file-table-box-multiple-outline">Gestionar archivos</v-btn>
     </EmptyState>
 
     <template v-else>
@@ -51,7 +51,7 @@ const expenseValues = computed(() => d.series.value.map((p) => (p.expense === 0 
         v-if="d.count.value === 0"
         icon="mdi-filter-off-outline"
         title="No hay movimientos para los filtros actuales"
-        text="Cambia el rango de fechas o selecciona algún CSV."
+        text="Cambia el rango de fechas o selecciona algún archivo."
       >
         <v-btn color="primary" variant="flat" prepend-icon="mdi-filter-remove-outline" @click="filters.reset()">Restablecer filtros</v-btn>
       </EmptyState>
@@ -63,7 +63,7 @@ const expenseValues = computed(() => d.series.value.map((p) => (p.expense === 0 
               <template #info>
                 <v-tooltip location="bottom" max-width="360">
                   <template #activator="{ props }">
-                    <v-icon v-bind="props" icon="mdi-information-outline" size="14" class="cursor-pointer" aria-label="Detalle del saldo por CSV" data-testid="balance-info" />
+                    <v-icon v-bind="props" icon="mdi-information-outline" size="14" class="cursor-pointer" aria-label="Detalle del saldo por archivo" data-testid="balance-info" />
                   </template>
                   <div v-for="b in d.balanceDetail.value" :key="b.sourceId" class="d-flex justify-space-between ga-4">
                     <span>{{ b.name }}<span class="text-medium-emphasis"> · {{ b.date ? formatDate(b.date) : 'sin movimientos' }}</span></span>
@@ -117,7 +117,7 @@ const expenseValues = computed(() => d.series.value.map((p) => (p.expense === 0 
           <v-col cols="12" lg="6">
             <AccountMonthlyChart
               title="Ingresos por cuenta y mes"
-              subtitle="Suma de importes positivos de cada CSV"
+              subtitle="Suma de importes positivos de cada archivo"
               :months="d.months.value"
               :series="d.accountIncomeMonthly.value"
               :index="7"
@@ -127,7 +127,7 @@ const expenseValues = computed(() => d.series.value.map((p) => (p.expense === 0 
           <v-col cols="12" lg="6">
             <AccountMonthlyChart
               title="Gastos por cuenta y mes"
-              subtitle="Suma de importes negativos de cada CSV"
+              subtitle="Suma de importes negativos de cada archivo"
               :months="d.months.value"
               :series="d.accountExpenseMonthly.value"
               :index="8"

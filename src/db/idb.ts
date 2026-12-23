@@ -70,7 +70,7 @@ export async function renameSource(id: string, name: string): Promise<void> {
   const database = await db()
   const tx = database.transaction('sources', 'readwrite')
   const current = await tx.store.get(id)
-  if (!current) throw new Error(`No existe el CSV ${id}`)
+  if (!current) throw new Error(`No existe el archivo ${id}`)
   await tx.store.put({ ...current, name })
   await tx.done
 }
