@@ -682,3 +682,75 @@ describe('5.1 cambio masivo de visibilidad', () => {
     expect(w.get('[data-testid="bulk-visibility"]').attributes('disabled')).toBeDefined()
   })
 })
+
+describe('3.1 buscar transferencias desde el listado', () => {
+  const NOMINA = [
+    'Fecha;Concepto;Importe;Saldo',
+    '01/03/2024;Nómina empresa;2.000,00;2.000,00',
+    '02/03/2024;TRANSFERENCIA A AHORRO;-500,00;1.500,00',
+    '15/03/2024;Mercadona;-45,90;1.454,10',
+  ].join('\n')
+  const AHORRO = ['Fecha;Concepto;Importe;Saldo', '04/03/2024;TRANSFERENCIA RECIBIDA;500,00;500,00'].join('\n')
+
+  async function mountTransfers() {
+    const store = useSourcesStore()
+    await store.add(newSource('Nómina', NOMINA))
+    await store.add(newSource('Ahorro', AHORRO))
+    const w = mount(MovementsView, mountOptions())
+    await flushPromises()
+    return { w, store }
+  }
+  const q = (sel: string) => document.querySelector<HTMLElement>(`[data-testid="${sel}"]`)
+  const qa = (sel: string) => document.querySelectorAll(`[data-testid="${sel}"]`)
+
+  it('ignora la búsqueda y el filtro de tipo del listado', async () => {
+    const { w } = await mountTransfers()
+    await w.get('[data-testid="type-expense"]').trigger('click')
+    await w.get('[data-testid="search"] input').setValue('mercadona')
+    await nextTick()
+    await w.get('[data-testid="find-transfers"]').trigger('click')
+    await flushPromises()
+    expect(qa('transfer-pair')).toHaveLength(1)
+    expect(q('transfer-pair')!.textContent).toContain('TRANSFERENCIA RECIBIDA')
+  })
+
+  it('respeta los filtros compartidos: con un solo CSV no hay pares', async () => {
+    const { w, store } = await mountTransfers()
+    useFiltersStore().selectedSourceIds = [store.sources.find((s) => s.name === 'Nómina')!.id]
+    await nextTick()
+    await w.get('[data-testid="find-transfers"]').trigger('click')
+    await flushPromises()
+    expect(q('transfers-empty')).not.toBeNull()
+  })
+
+  it('sin movimientos filtrados el botón no está disponible', async () => {
+    const { w } = await mountTransfers()
+    useFiltersStore().selectedSourceIds = []
+    await nextTick()
+    expect(w.get('[data-testid="find-transfers"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('Ocultar todos conserva búsqueda, tipo y ordenación y actualiza los totales', async () => {
+    const { w, store } = await mountTransfers()
+    await w.get('[data-testid="type-expense"]').trigger('click')
+    await w.get('[data-testid="search"] input').setValue('a')
+    await nextTick()
+    const header = w.findAll('[data-testid="movements-table"] thead th').find((th) => th.text().includes('Importe'))!
+    await header.trigger('click')
+    await nextTick()
+    const before = w.findAll('[data-testid="movements-table"] tbody tr').map((tr) => tr.findAll('td')[3].text())
+    expect(before).toEqual(['-500,00 €', '-45,90 €'])
+    expect(w.get('[data-testid="list-totals"]').text()).toContain('-545,90')
+
+    await w.get('[data-testid="find-transfers"]').trigger('click')
+    await flushPromises()
+    q('transfers-hide')!.click()
+    await vi.waitFor(() => expect(store.allMovements.filter((m) => m.hidden)).toHaveLength(2))
+    await flushPromises()
+
+    expect((w.get('[data-testid="search"] input').element as HTMLInputElement).value).toBe('a')
+    expect(w.findAll('[data-testid="movements-table"] tbody tr').map((tr) => tr.findAll('td')[3].text())).toEqual(before)
+    expect(w.get('[data-testid="list-totals"]').text()).not.toContain('-545,90')
+    expect(w.get('[data-testid="list-totals"]').text()).toContain('-45,90')
+  })
+})

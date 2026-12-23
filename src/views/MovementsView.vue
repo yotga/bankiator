@@ -11,6 +11,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import ImportDropzone from '@/components/ImportDropzone.vue'
 import ListTotals from '@/components/ListTotals.vue'
 import DateField from '@/components/DateField.vue'
+import TransferPairsDialog from '@/components/TransferPairsDialog.vue'
 import { totals } from '@/domain/stats'
 import { formatAmount, formatCount, formatDate, normalizeText } from '@/utils/format'
 import { parseAmount } from '@/domain/values'
@@ -187,6 +188,9 @@ async function confirmBulk() {
   if (ok) bulk.value = null
 }
 
+/** Búsqueda de pares de transferencia entre cuentas (sobre los filtros compartidos). */
+const transfersOpen = ref(false)
+
 /** Texto del pie ("1-50 de 2.000") con el formato de números de la aplicación. */
 const pageText = computed(() => {
   const total = rows.value.length
@@ -222,6 +226,15 @@ const pageText = computed(() => {
             <div class="text-caption text-medium-emphasis" data-testid="movements-total">{{ formatCount(rows.length) }} movimientos</div>
           </div>
           <v-spacer />
+          <v-btn
+            variant="text"
+            prepend-icon="mdi-bank-transfer"
+            :disabled="filters.filteredMovements.length === 0"
+            data-testid="find-transfers"
+            @click="transfersOpen = true"
+          >
+            Buscar transferencias
+          </v-btn>
           <v-menu location="bottom end">
             <template #activator="{ props: menu }">
               <v-btn
@@ -434,6 +447,8 @@ const pageText = computed(() => {
           </v-card-actions>
         </v-card>
       </v-dialog>
+
+      <TransferPairsDialog v-model="transfersOpen" />
 
       <v-dialog v-model="bulkOpen" max-width="440" :persistent="bulkSaving">
         <v-card v-if="bulk" class="pa-2" data-testid="bulk-dialog">

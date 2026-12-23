@@ -295,6 +295,39 @@ test('ocultar traspasos: no cuentan en el dashboard, el saldo no cambia y persis
   await expect(page.locator('[data-testid="movements-table"] tbody tr').first()).toContainText('Transfer to savings')
 })
 
+test('buscar transferencias entre cuentas: ocultarlas desde la modal y persistir', async ({ page }) => {
+  const fixtures = ['cuenta_origen.csv', 'cuenta_destino.csv'].map((f) => path.join(ROOT, 'e2e', 'fixtures', f))
+  await importFiles(page, fixtures)
+  await go(page, 'dashboard')
+  const stat = (color: 'income' | 'expense') => page.getByTestId(`stat-${color}`).getByTestId('stat-value')
+  await expect(stat('income')).toHaveText('2.751,25 €')
+  await expect(stat('expense')).toHaveText('833,23 €')
+
+  // Listado: el traspaso de 750,00 con 2 días de diferencia aparece como único par
+  await go(page, 'movements')
+  await page.getByTestId('find-transfers').click()
+  const dialog = page.getByTestId('transfers-dialog')
+  await expect(dialog.getByTestId('transfers-count')).toContainText('1 par')
+  await expect(dialog.getByTestId('transfer-pair')).toHaveCount(1)
+  await expect(dialog.getByTestId('transfer-pair')).toContainText('TRASPASO A CUENTA AHORRO')
+  await expect(dialog.getByTestId('transfer-pair')).toContainText('TRASPASO RECIBIDO')
+  await expect(dialog.getByTestId('transfer-days')).toContainText('2 días')
+  await dialog.getByTestId('transfers-hide').click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('[data-testid="movements-table"] tbody tr[data-hidden="true"]')).toHaveCount(2)
+
+  // Dashboard: ingresos y gastos bajan 750,00
+  await go(page, 'dashboard')
+  await expect(stat('income')).toHaveText('2.001,25 €')
+  await expect(stat('expense')).toHaveText('83,23 €')
+
+  // Tras recargar siguen ocultos
+  await page.reload()
+  await go(page, 'movements')
+  await page.getByTestId('visibility-hidden').click()
+  await expect(page.getByTestId('movements-total')).toHaveText('2 movimientos')
+})
+
 test.describe('pantalla estrecha (375 px)', () => {
   test.use({ viewport: { width: 375, height: 812 } })
 
@@ -307,5 +340,14 @@ test.describe('pantalla estrecha (375 px)', () => {
       expect(overflow, route).toBeLessThanOrEqual(0)
     }
     await expect(page.getByTestId('bottom-nav')).toBeVisible()
+
+    // La barra de acciones del listado y la modal de transferencias caben sin scroll horizontal
+    await go(page, 'movements')
+    await page.getByTestId('find-transfers').click()
+    await expect(page.getByTestId('transfers-dialog')).toBeVisible()
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+    const card = await page.getByTestId('transfers-dialog').evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect(card).toBeLessThanOrEqual(0)
   })
 })
